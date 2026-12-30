@@ -45,3 +45,69 @@
 @keyframes magicStill{0%,100%{opacity:0}20%,75%{opacity:1} }
 @media(max-width:530px){.heading .day-chip{display:flex;align-items:center;padding:8px 12px;margin-top:0;gap:8px}.day-chip>span{font-size:23px}.day-chip small{font-size:11px}.day-chip strong{font-size:16px}.heading{gap:12px}.magic-halo{width:115px;height:115px}.magic-central-heart{font-size:48px}.magic-ring{width:40px;height:40px}}
 @media(prefers-reduced-motion:reduce){.fish.fish-loved canvas{animation:none}.magic-still .magic-central-heart{animation:none;opacity:.95;transform:translate(-50%,-90%)}}
+
+/* 2.2: Private entrance and the couple's shared scrapbook */
+body.locked{overflow:hidden}
+body.locked>.topbar,body.locked>main,body.locked>.modal{display:none!important}
+.entry-gate[hidden]{display:none!important}
+.entry-gate{min-height:100dvh;position:fixed;inset:0;z-index:150;display:grid;place-items:center;overflow:auto;padding:24px 14px;background:#061b24}
+.gate-backdrop{position:absolute;inset:0;background:linear-gradient(0deg,#03151be0,#071f2d55 50%,#071a26a0),url('assets/moon.webp') center/cover no-repeat;opacity:.86}
+.gate-light{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 25%,#eed1e433,transparent 55%);animation:gateShimmer 6s ease-in-out infinite alternate}
+@keyframes gateShimmer{to{opacity:.4}}
+.gate-card{width:min(450px,100%);position:relative;isolation:isolate;overflow:hidden;text-align:center;border-radius:30px;padding:25px 26px 22px;background:linear-gradient(145deg,#193941de,#0a232be8);backdrop-filter:blur(18px);border:1px solid #e5d0ca59;box-shadow:0 32px 100px #00131ac9,0 0 48px #dcb7ce20}
+.gate-fish{display:flex;justify-content:center;align-items:center;height:125px;margin:-5px -6px 6px}
+.gate-fish img{width:44%;max-width:172px;object-fit:contain;filter:drop-shadow(0 12px 12px #0b1b294d);animation:gateFish 3.5s ease-in-out infinite alternate}
+.gate-fish img:first-child{animation-delay:-1.4s}
+.gate-fish span{color:#ffcbd9;font-size:32px;text-shadow:0 0 25px #ffd2e3;animation:gateShimmer 2.2s ease-in-out infinite alternate}
+@keyframes gateFish{to{transform:translateY(-8px) rotate(2deg)}}
+.gate-card .eyebrow{font-size:11px;letter-spacing:2px;color:#c6e8d9;margin:0 0 10px}
+.gate-card h1{font:400 clamp(32px,7vw,45px)/1.08 var(--serif);margin:0 0 14px;color:#fff1e5}
+.gate-card h1 em{display:block;color:#f7c5d3;font-weight:400}
+.gate-card>p:not(.eyebrow){color:#d7e2db;line-height:1.55;font-size:15px;margin:0 0 19px}
+.gate-card form{text-align:left}
+.gate-card label{display:block;color:#d6e8df;font-size:14px;margin-bottom:8px;font-weight:600}
+.gate-input{display:flex;border:1px solid #6a8c86;background:#0c242b;border-radius:13px;overflow:hidden}
+.gate-input input{color:#fff;background:transparent;border:0;outline:none;min-width:0;width:100%;padding:14px 12px;font-size:16px}
+.gate-input:focus-within{border-color:#f4bad0;box-shadow:0 0 0 2px #f9b9cb21}
+.gate-input button{border:0;border-left:1px solid #64888040;background:transparent;padding:0 12px;color:#b8d5ce;font-size:13px}
+.gate-enter{background:linear-gradient(120deg,#e2a7b9,#f7d8c3);color:#3c2936;border:0;width:100%;border-radius:13px;padding:14px;margin-top:13px;font-weight:750}
+#gateStatus{font-size:14px;text-align:center;min-height:20px;margin:10px 0 3px;color:#ffc1ca}
+.gate-card>small{color:#b8cdc5;font-size:13px}
+.topbar .lock-button{margin-left:-10px;font-size:22px}
+.author-choices{padding:0;border:0;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 19px;min-width:0}
+.author-choices legend,.memory-label{font-size:14px;font-weight:650;color:#c9ded5;margin-bottom:10px;display:block}
+.author-option{position:relative;min-width:0;display:flex;align-items:center;gap:9px;border:1px solid #45635f;padding:9px;background:#0e282e;border-radius:15px;cursor:pointer;overflow:hidden}
+.author-option input{position:absolute;opacity:0;width:1px;height:1px}
+.author-option img{width:60px;height:47px;object-fit:contain}
+.author-option span{font-weight:650;color:#e5eae5;font-size:14px;white-space:normal}
+.author-option i{margin-left:auto;color:#8aaba1;font-style:normal;font-size:20px}
+.author-option:has(input:checked){border-color:#f3b9ce;background:#543d4d54;box-shadow:0 0 0 1px #e6a7c649}
+.author-option:has(input:checked) i{color:#ffbcd4;text-shadow:0 0 12px #ff9dbd}
+.author-option:has(input:focus-visible){outline:2px solid #f2c1b9;outline-offset:3px}
+.photo-picker{position:relative;display:flex;align-items:center;gap:12px;border:1px dashed #68968c;background:#122f35;padding:15px;border-radius:13px;cursor:pointer;margin:0 0 13px}
+.photo-picker input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.photo-picker:focus-within{outline:2px solid #f2c1b9;outline-offset:3px}
+.photo-icon{border-radius:12px;background:#2c4d4f;color:#d6eadd;display:grid;place-items:center;width:42px;height:42px;font-size:25px;flex:none}
+.photo-picker strong,.photo-picker small{display:block}
+.photo-picker small{font-size:13px;color:#aec7bc;margin-top:4px}
+.photo-preview{position:relative;margin:0 0 14px;display:flex;align-items:center;gap:12px}
+.photo-preview[hidden],#moreNotes[hidden]{display:none!important}
+.photo-preview img{width:110px;height:90px;object-fit:cover;border-radius:12px;border:1px solid #719086}
+.photo-preview button,#refreshNotes{border:1px solid #46615e;border-radius:10px;background:#193a40;color:#d8e8df;padding:9px 12px;font-size:13px}
+.memory-save{width:100%;margin:3px 0}
+.memory-status{font-size:14px;color:#b8e4cd;min-height:19px;margin:9px 0 16px!important}
+.memory-status.error{color:#ffc3ca}
+.memories-header{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid #ffffff18;padding-top:16px}
+.memories-header h3{margin:0;color:#f5dfd6;font:23px var(--serif)}
+.notes .note{position:relative;overflow:hidden;padding:17px;background:linear-gradient(130deg,#17343b,#122c32)}
+.note-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.note-head img{width:46px;height:38px;object-fit:contain;border:1px solid #b3d7cc32;border-radius:13px;background:#14262c}
+.note-head strong,.note-head small{display:block;font-size:14px}
+.note-head small{font-size:12px;color:#b5cdc4;margin-top:3px}
+.note .note-photo{display:block;max-width:100%;width:auto;max-height:420px;object-fit:contain;background:#081d23;border-radius:12px;margin:10px 0 0;border:1px solid #ffffff16}
+.note .delete-note{float:none;position:absolute;right:9px;top:10px;color:#ecc9cb;border:1px solid #855d683b;border-radius:9px;padding:8px 10px;background:#3b2c3550}
+.note-photo-placeholder{font-size:13px;color:#a9c7bd}
+#moreNotes{margin-top:12px}
+#legacyNotes .legacy-title{font-size:14px;color:#b6c8c1;margin-top:12px}
+@media(max-width:540px){.gate-card{padding:19px 19px 16px}.gate-fish{height:97px}.gate-card h1{font-size:36px}.gate-card .eyebrow{font-size:10px}.author-option{gap:4px;padding:8px 6px}.author-option img{width:43px;height:38px}.author-option span{font-size:13px}.author-option i{font-size:15px}.topbar .lock-button{margin-left:0}.brand strong{font-size:18px}.note .note-photo{width:100%}}
+@media(prefers-reduced-motion:reduce){.gate-light,.gate-fish img,.gate-fish span{animation:none}}
