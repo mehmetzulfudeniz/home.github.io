@@ -111,3 +111,51 @@ body.locked>.topbar,body.locked>main,body.locked>.modal{display:none!important}
 #legacyNotes .legacy-title{font-size:14px;color:#b6c8c1;margin-top:12px}
 @media(max-width:540px){.gate-card{padding:19px 19px 16px}.gate-fish{height:97px}.gate-card h1{font-size:36px}.gate-card .eyebrow{font-size:10px}.author-option{gap:4px;padding:8px 6px}.author-option img{width:43px;height:38px}.author-option span{font-size:13px}.author-option i{font-size:15px}.topbar .lock-button{margin-left:0}.brand strong{font-size:18px}.note .note-photo{width:100%}}
 @media(prefers-reduced-motion:reduce){.gate-light,.gate-fish img,.gate-fish span{animation:none}}
+
+/* 2.3 — two hearts, one dance; pond light, moonlight and starlit wakes. */
+.stage-actions{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.stage-bottom>span{min-width:0;max-width:52%;line-height:1.35}
+.dance-button{border:1px solid #e7c0f081;border-radius:30px;padding:11px 14px;background:linear-gradient(125deg,#674e78e8,#39384fda);color:#ffe8f6;font-weight:700;font-size:14px;letter-spacing:.1px;box-shadow:0 3px 18px #111c3455;white-space:nowrap;backdrop-filter:blur(8px)}
+.dance-button:hover{background:linear-gradient(125deg,#936c95e8,#4d446ade)}
+.aquarium.romance-night{border-color:#a2a2e2;box-shadow:0 16px 48px #041426a8,0 0 24px #8b91df29,inset 0 0 40px #a4bafe46}
+.aquarium.night .scene-bg{filter:brightness(.65) saturate(.87) hue-rotate(12deg) contrast(1.04)}
+.aquarium.night[data-theme="sunset"] .scene-bg{filter:brightness(.54) sepia(.35) saturate(.9) hue-rotate(8deg)}
+.aquarium.romance-night[data-theme="moon"] .scene-bg{filter:brightness(.84) saturate(.92) contrast(1.04)}
+.aquarium.romance-night .water-top{background:linear-gradient(180deg,#c8d8ff3d,#a8b7ea17,transparent)}
+.romance-night-layer{position:absolute;inset:0;z-index:2;overflow:hidden;border-radius:inherit;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .8s ease,visibility .8s;isolation:isolate}
+.romance-night-layer>*{animation-play-state:paused!important}
+.romance-night .romance-night-layer{visibility:visible;opacity:1}
+.romance-night .romance-night-layer>*,.romance-night .night-star,.romance-night .night-heart{animation-play-state:running!important}
+.night-veil{position:absolute;inset:0;background:linear-gradient(160deg,#40367339 0%,transparent 50%,#2c22521e 100%),radial-gradient(ellipse at 48% 25%,#c6b4f521,transparent 63%);mix-blend-mode:screen}
+.moon-shimmer{position:absolute;inset:-10% -20% -30%;background:conic-gradient(from 156deg at 49% 0%,transparent 0deg,#dbedf72b 6deg,#b6c9f036 12deg,transparent 20deg,#bca4ff1a 28deg,transparent 38deg);mix-blend-mode:screen;filter:blur(5px);transform-origin:49% 0%;animation:moonBreathe 8s ease-in-out infinite alternate}
+@keyframes moonBreathe{0%{opacity:.42;transform:rotate(-4deg)}100%{opacity:.93;transform:rotate(4deg)}}
+.night-aurora{position:absolute;left:2%;top:16%;width:95%;height:38%;border-radius:50%;filter:blur(27px);mix-blend-mode:screen;opacity:.39;transform:rotate(-14deg);background:radial-gradient(ellipse at 32% 55%,#bda6ff3d 0%,transparent 62%),radial-gradient(ellipse at 65% 50%,#f0accb32 0%,transparent 62%);animation:auroraSway 13s ease-in-out infinite alternate}
+.aurora-two{top:55%;height:30%;background:radial-gradient(ellipse at 34% 46%,#80dced25,transparent 67%),radial-gradient(ellipse at 65% 55%,#c4a7ef2a,transparent 63%);animation-delay:-7s;transform:rotate(16deg)}
+@keyframes auroraSway{from{transform:translate(-6%,2%) rotate(-12deg) scale(.93);opacity:.22}to{transform:translate(6%,-5%) rotate(9deg) scale(1.1);opacity:.58}}
+.night-stars,.night-float{position:absolute;inset:0}
+.night-star{position:absolute;left:var(--x);top:var(--y);width:var(--sz);height:var(--sz);border-radius:50%;background:#fff5f9;box-shadow:0 0 6px #e7c8fb,0 0 13px #a3cafa;opacity:.1;animation:nightTwinkle var(--dur,4s) ease-in-out var(--delay,0s) infinite}
+.night-star.large{background:#fff6da;box-shadow:0 0 11px #fff1cc,0 0 18px #ffcde9}
+.night-star.large::before,.night-star.large::after{content:"";position:absolute;background:#ffedf7;border-radius:70%;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 0 8px #f6bcfa}
+.night-star.large::before{height:1px;width:12px}.night-star.large::after{height:12px;width:1px}
+@keyframes nightTwinkle{0%,100%{opacity:.12;transform:scale(.55)}45%{opacity:.87;transform:scale(1.1)}65%{opacity:.47;transform:scale(.85)}}
+.night-heart{position:absolute;font-style:normal;left:var(--x);top:var(--y);font-size:var(--sz);line-height:1;color:#f7c4e7;opacity:0;filter:drop-shadow(0 0 5px #ffc9ed) drop-shadow(0 0 14px #ba96e5);animation:nightHeartFloat var(--dur) ease-in-out var(--delay) infinite}
+@keyframes nightHeartFloat{0%{opacity:0;transform:translate(0,24px) rotate(-15deg) scale(.6)}24%{opacity:.5}64%{opacity:.35;transform:translate(14px,-35px) rotate(10deg) scale(1)}100%{opacity:0;transform:translate(-12px,-80px) rotate(-8deg) scale(.75)}}
+.shooting-star{position:absolute;left:11%;top:18%;width:90px;height:1.5px;background:linear-gradient(90deg,transparent,#d2c9fc61,#fff0c5);box-shadow:0 0 7px #c3b7f463;transform:rotate(26deg);opacity:0;animation:nightStreak 13s ease-in-out infinite}
+.shooting-star::after{content:"";position:absolute;right:0;top:-1px;width:4px;height:4px;background:#fff0d9;border-radius:50%;box-shadow:0 0 9px 2px #f7d2ff}
+.star-two{left:62%;top:27%;width:65px;animation-delay:-7s}
+@keyframes nightStreak{0%,66%{opacity:0;transform:translate(-120px,-55px) rotate(26deg)}69%{opacity:.8}76%,100%{opacity:0;transform:translate(180px,90px) rotate(26deg)}}
+.aquarium.romance-night .fish canvas{filter:drop-shadow(0 6px 7px #0713238a) drop-shadow(0 0 12px #d6a5ff39) brightness(1.05)}
+.aquarium.romance-night .fish-loved canvas{filter:drop-shadow(0 0 13px #ffb8ef) drop-shadow(0 0 24px #c9a5ff99) brightness(1.12)}
+.aquarium.romance-night .fish span{background:#10182fca;border-color:#c4b3e658;color:#f9e9fc}
+.aquarium.romance-night .stage-bottom>span{background:#151a34cf;border:1px solid #baa8e34a;color:#f1ddfa}
+.aquarium.romance-night .dance-button{background:linear-gradient(135deg,#765089eb,#3e366be8);box-shadow:0 0 18px #c4a2ff38}
+.aquarium.romance-night .love-button{background:linear-gradient(135deg,#ffcce6,#dec3ff);box-shadow:0 0 18px #eab5f050}
+.magic-burst.magic-kiss .magic-central-heart{font-size:clamp(43px,7vw,78px);filter:drop-shadow(0 0 7px #fff4f9) drop-shadow(0 0 19px #ff86bb) drop-shadow(0 0 37px #e4a5f0)}
+.magic-burst.magic-kiss .magic-ring{border-color:#ffe6d6;box-shadow:0 0 21px #ffd1e7b3,inset 0 0 15px #ffd0b877}
+.magic-burst.magic-heart .magic-central-heart{color:#fff0cc;background:linear-gradient(125deg,#fff8da,#fcb4dc 46%,#ddb4fc);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.magic-burst.magic-night .magic-halo{background:radial-gradient(circle,#fff8dfb0 0%,#f3abd76e 23%,#af92fc45 46%,transparent 72%);width:180px;height:180px}
+.magic-burst.magic-night .magic-mini-heart{filter:drop-shadow(0 0 5px hsl(var(--heart-hue) 100% 92%)) drop-shadow(0 0 13px hsl(var(--heart-hue) 94% 65%))}
+@media(max-width:620px){.stage-bottom{align-items:end;gap:6px}.stage-bottom>span{max-width:44%;font-size:11px;padding:7px 9px}.stage-actions{gap:5px}.dance-button,.love-button{padding:10px 11px;font-size:12px}.dance-button span{margin-left:1px}.love-button>span{margin-left:1px}}
+@media(max-width:380px){.stage-actions{gap:4px}.dance-button,.love-button{padding:9px 8px}.love-button>span{font-size:0}.love-button>span::after{content:"Sevgi";font-size:12px}.stage-bottom>span{max-width:50%}}
+@media(prefers-reduced-motion:reduce){.night-star,.night-heart,.shooting-star,.moon-shimmer,.night-aurora{animation:none!important}.night-star{opacity:.44}.night-heart{opacity:.13}.shooting-star{display:none}.romance-night-layer{transition:none}}
+.romance-night-layer .night-star,.romance-night-layer .night-heart{animation-play-state:paused}
