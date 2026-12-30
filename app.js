@@ -14,14 +14,32 @@ const percent=v=>Math.round(v)+'%';
 // İlişkimizin takvim başlangıcı: 13 Kasım 2026, Türkiye saati (her cihazda aynı).
 const togetherSince=Date.UTC(2026,10,13), dayMs=86400000;
 const togetherCalendar=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'numeric',day:'numeric'});
-function daysTogether(now=new Date()){
- const parts=Object.fromEntries(togetherCalendar.formatToParts(now).map(p=>[p.type,p.value]));
- const calendarDay=Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day));
- return Math.max(0,Math.round((calendarDay-togetherSince)/dayMs));
+function calendarParts(now=new Date()){
+ const p=Object.fromEntries(togetherCalendar.formatToParts(now).map(p=>[p.type,p.value]));return {year:Number(p.year),month:Number(p.month),day:Number(p.day)};
 }
+function daysTogether(now=new Date()){
+ const {year,month,day}=calendarParts(now);return Math.max(0,Math.round((Date.UTC(year,month-1,day)-togetherSince)/dayMs));
+}
+// Turkish calendar, independent of the visitor's own time zone.
+function romanticOccasion(now=new Date()){
+ const {year,month,day}=calendarParts(now),days=daysTogether(now),months=(year-2026)*12+month-11;
+ if(Date.UTC(year,month-1,day)<togetherSince)return null;
+ const key=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+ let title='',message='',symbol='♥',tone='rose';
+ if(month===11&&day===13&&months>0){title=(year-2026)+'. yıl dönümümüz';message='Her yıl yeniden, yine birbirimizi seçiyoruz.';symbol='∞';tone='gold'}
+ else if(month===2&&day===14){title='Sevgililer Günümüz';message='Bir fanusta, sonsuz sevgi.';symbol='♥'}
+ else if(month===1&&day===1){title='Birlikte yeni bir yıl';message='Yeni yılımızın her günü sevgiyle dolsun.';symbol='✦';tone='gold'}
+ else if(days>=50&&(days%100===0||days===50)){title=days+'. günümüz';message='Birlikte geçen her gün, ayrı bir mucize.';symbol='✦';tone='gold'}
+ else if(day===13&&months>0){title=months+'. ayımız';message='Birlikte nice güzel 13’lere.';symbol='♥'}
+ return title?{key,title,message,symbol,tone}:null;
+}
+function updateOccasionButton(){
+ const event=romanticOccasion(),btn=$('occasionBtn');if(!btn)return;btn.hidden=!event;if(event)btn.querySelector('span').textContent=event.title+' · Sürpriz';
+}
+
 function render(){
  const days=daysTogether();
- $('dayCount').textContent=days+' gün';$('memoryDays').textContent=days;$('memoryLove').textContent=state.love;$('memoryCare').textContent=state.care;
+ $('dayCount').textContent=days+' gün';updateOccasionButton();$('memoryDays').textContent=days;$('memoryLove').textContent=state.love;$('memoryCare').textContent=state.care;
  state.fish.forEach((f,i)=>{f.h=clamp(f.h);f.m=clamp(f.m);$('h'+i).textContent=percent(f.h);$('m'+i).textContent=percent(f.m);$('hb'+i).style.width=percent(f.h);$('mb'+i).style.width=percent(f.m);
  let good=f.h>=45&&f.m>=50&&state.quality>=55&&state.oxygen>=55&&state.temp>=18&&state.temp<=23;
  $('health'+i).textContent=good?'♡ Sağlıklı':'♡ Biraz ilgi istiyor';$('health'+i).style.color=good?'#a9e2c4':'#efca98';
@@ -70,11 +88,24 @@ new ResizeObserver(dims).observe(aquarium);dims();
  if(img.complete)prepare();else img.addEventListener('load',prepare,{once:true});
 });
 // Change direction with a short body roll, a flexible tail, fin beat and variable glide.
-function drawFish(f,i,t){const d=fishCanvases[i];if(!d.ready)return;const cx=d.cx,speed=Math.hypot(f.vx,f.vy);const sw=6,resting=!mode&&socialMode==='sleep'&&sleepPair?.settled,amp=reduceMotion?0:resting?1.05:3.0+Math.min(7,speed*.6);const stride=2.7+Math.min(3.7,speed*.21);const tm=t*.001;
+function drawFish(f,i,t){
+ const d=fishCanvases[i];if(!d.ready)return;
+ const cx=d.cx,speed=Math.hypot(f.vx*stageSize.w/100,f.vy*stageSize.h/100),sw=6,resting=!mode&&socialMode==='sleep'&&sleepPair?.settled;
+ const embracing=!mode&&socialMode==='hug'&&hugPair?.settled;
+ const amp=reduceMotion?0:resting?.85:embracing?1.7:2.0+Math.min(8,speed*.065);
+ const tm=t*.001,yaw=f.yaw??(f.face===1?0:Math.PI),profile=Math.cos(yaw),roll=Math.sin(yaw);
  cx.clearRect(0,0,spriteW,spriteH);
- for(let x=0;x<spriteW;x+=sw){const u=x/spriteW,tail=d.orig===1?1-u:u;const influence=tail<.29?.12:Math.pow((tail-.29)/.71,1.8);const wave=Math.sin(f.phase-tail*3.9)*amp*influence + Math.sin(tm*2.4+tail*4+i)*.7;const stretch=1+Math.sin(f.phase-tail*3.2)*influence*.026;const h=spriteH*stretch;cx.drawImage(d.source,x,0,Math.min(sw+1,spriteW-x),spriteH,x,(spriteH-h)/2+wave,Math.min(sw+1,spriteW-x),h);}
- // The original image faces right for Prens, left for Bal Kız. Smooth roll through a turn.
- const mirror=f.flip*d.orig;d.c.style.transform='rotate('+(f.angle*(mirror>=0?1:-1)).toFixed(2)+'deg) scaleX('+mirror.toFixed(3)+') scaleY('+(1+Math.sin(tm*2.1+i)*.009).toFixed(3)+')';
+ // Tail undulation begins near the body and travels outward; head stays almost rigid.
+ for(let x=0;x<spriteW;x+=sw){
+  const u=x/spriteW,tail=d.orig===1?1-u:u,influence=Math.pow(clamp((tail-.20)/.80,0,1),1.7);
+  const tailWave=Math.sin(f.phase-tail*4.7)*amp*influence,finWave=Math.sin(f.phase*1.29-tail*2.3)*(.35+influence*.95);
+  const wave=reduceMotion?0:tailWave+finWave;
+  const h=spriteH*(1+Math.sin(f.phase-tail*4.2)*influence*.021+Math.sin(tm*2.2+i)*.003);
+  const slice=Math.min(sw+1,spriteW-x);cx.drawImage(d.source,x,0,slice,spriteH,x,(spriteH-h)/2+wave,slice,h);
+ }
+ // A timed 3-D style yaw passes through a narrow frontal view rather than snapping the sprite.
+ const mirror=(Math.abs(profile)<.16?.16*(profile<0?-1:1):profile)*d.orig;
+ d.c.style.transform='rotate('+(f.angle+roll*3.1).toFixed(2)+'deg) scaleX('+mirror.toFixed(3)+') scaleY('+(1+Math.sin(tm*2.1+i)*.007+Math.abs(roll)*.025).toFixed(3)+')';
 }
 function ripple(x,y){ripples.push({x,y,created:performance.now()});if(ripples.length>12)ripples.shift()}
 function pose(){fishPos.forEach((f,i)=>{let node=$('fish'+i);node.style.left=f.x+'%';node.style.top=f.y+'%';node.style.transform='translate(-50%,-50%) scale('+f.depth.toFixed(3)+')';node.style.zIndex=String(f.y>fishPos[1-i].y?7:6)})}
@@ -85,12 +116,14 @@ function drawWater(t){if(!stageCtx||reduceMotion)return;const {w,h}=stageSize;st
 }
 let nextBubble=performance.now()+1500;
 // Couple choreography: gentle transitions, a real parametric heart, orbit, kisses and free following.
-const socialOrder=['kiss','surprise','orbit','heart','follow','glide','sleep'];
-const danceLabels={kiss:'Birbirlerine minik bir öpücük…',orbit:'Birbirlerinin etrafında dans ediyorlar.',heart:'İki minik kalp, bir büyük kalp çiziyor.',follow:'Balıklar birbirlerini takip ediyor.',glide:'Yan yana, huzurla yüzüyorlar.',sleep:'Birlikte dinlenmek için yuvalarına gidiyorlar.',surprise:'Biri diğerine minik bir sürpriz hazırlıyor.'};
-const nightDanceLabels={kiss:'Ay ışığında minik bir öpücük…',orbit:'Yıldızların altında romantik dans.',heart:'Ay ışığına bir kalp çiziyorlar.',follow:'Gece boyunca hep yan yana.',glide:'Ay ışığında sessizce süzülüyorlar.',sleep:'Ay ışığında birlikte uykuya dalıyorlar.',surprise:'Yıldızlardan küçük bir hediye hazırlıyorlar.'};
+const socialOrder=['kiss','hug','surprise','orbit','heart','follow','glide','sleep'];
+const danceLabels={hug:'Birbirlerine sımsıkı sarılmaya gidiyorlar.',celebrate:'Bugün sevgilerinin özel bir günü…',kiss:'Birbirlerine minik bir öpücük…',orbit:'Birbirlerinin etrafında dans ediyorlar.',heart:'İki minik kalp, bir büyük kalp çiziyor.',follow:'Balıklar birbirlerini takip ediyor.',glide:'Yan yana, huzurla yüzüyorlar.',sleep:'Birlikte dinlenmek için yuvalarına gidiyorlar.',surprise:'Biri diğerine minik bir sürpriz hazırlıyor.'};
+const nightDanceLabels={hug:'Ay ışığında sarılmak için buluşuyorlar.',celebrate:'Yıldızlar bugün iki kalp için parlıyor…',kiss:'Ay ışığında minik bir öpücük…',orbit:'Yıldızların altında romantik dans.',heart:'Ay ışığına bir kalp çiziyorlar.',follow:'Gece boyunca hep yan yana.',glide:'Ay ışığında sessizce süzülüyorlar.',sleep:'Ay ışığında birlikte uykuya dalıyorlar.',surprise:'Yıldızlardan küçük bir hediye hazırlıyorlar.'};
 let sociableSince=0,socialMode='kiss',socialStart=0,socialEnd=0,leader=1,nearLast=false,lastAutoHeart=-Infinity,nearSince=0,orbitPhase=0,heartPhase=0,danceDirection=1,orbitEntry=[],kissLeft=1,kissShown=false,kissGap=0,curveEntry=2200,curveDuration=12000,lastTrailAt=0,heartComplete=false;
 const danceTrails=[[],[]];
-let gift=null,giftGiver=0,sleepPair=null,meal=null,specialCaption='';
+let gift=null,giftGiver=0,sleepPair=null,hugPair=null,celebration=null,meal=null,specialCaption='';
+let occasionReadyAt=0,lastOccasionCheck=-Infinity,celebratedKey='',suspendedAt=0;
+try{celebratedKey=localStorage.getItem('bal-prens-occasion-v1')||''}catch{}
 const fishName=i=>i===1?'Bal Kız':'Küçük Prens';
 const pixelDistance=(a,b)=>Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
 function activityCaption(c){specialCaption=c;const el=$('fishMood');if(el.textContent!==c)el.textContent=c}
@@ -99,13 +132,57 @@ function fishWidth(i){return $('fish'+i)?.offsetWidth||Math.min(stageSize.w<530?
 function noseOffset(i){return fishWidth(i)*fishPos[i].depth*(i===0?.414:.451)}
 function nosePoint(i){const f=fishPos[i];return {x:f.x+f.face*noseOffset(i)/stageSize.w*100,y:f.y+1.2}}
 function positionEffect(el,x,y){if(!el)return;el.style.left=x+'%';el.style.top=y+'%'}
-function hidePairEffects(){const dream=$('sleepDream'),present=$('loveGift');if(dream)dream.hidden=true;if(present)present.hidden=true;[0,1].forEach(i=>$('fish'+i).classList.remove('fish-resting'));sleepPair=null;gift=null;specialCaption=''}
+function hidePairEffects(){
+ for(const id of ['sleepDream','loveGift','hugAura','occasionMagic']){const el=$(id);if(el)el.hidden=true}
+ [0,1].forEach(i=>$('fish'+i).classList.remove('fish-resting','fish-hugging'));sleepPair=null;hugPair=null;gift=null;celebration=null;specialCaption='';
+}
+function startHug(t){
+ const left=fishPos[1].x<=fishPos[0].x?1:0,w=stageSize.w,h=stageSize.h;
+ const gap=Math.max(76,Math.min(getKissDistance()*.79,fishWidth(0)*.80)),vertical=Math.max(14,Math.min(36,fishWidth(0)*.17));
+ hugPair={left,settled:false,at:0,goals:[0,1].map(i=>({x:50+(i===left?-1:1)*gap/w*50,y:48+(i===left?-1:1)*vertical/h*50,face:i===left?1:-1,pitch:8}))};
+ activityCaption(isRomanticNight()?'Ay ışığında birbirlerine yaklaşıyorlar…':'Birbirlerine sarılmak için yaklaşıyorlar…');
+}
+function hugGoals(t){
+ const h=hugPair;if(!h)return null;
+ const drift=h.settled?Math.sin((t-h.at)*.0014)*.75:0,bob=h.settled?Math.sin((t-h.at)*.0018)*.6:0;
+ return h.goals.map(g=>({...trackGoal(g.x+drift,g.y+bob,g.face),pitch:g.pitch}));
+}
+function updateHug(t){
+ const h=hugPair;if(!h)return;
+ if(!h.settled&&(fishPos.every((f,i)=>pixelDistance(f,h.goals[i])<15&&f.face===h.goals[i].face&&Math.hypot(f.vx,f.vy)<3.4)||(reduceMotion&&t-socialStart>2000))){
+  h.settled=true;h.at=t;socialEnd=Math.max(socialEnd,t+6200);lastAutoHeart=t;
+  const e=$('hugAura');if(e)e.hidden=false;
+  [0,1].forEach(i=>$('fish'+i).classList.add('fish-hugging'));
+  hearts((fishPos[0].x+fishPos[1].x)/2,(fishPos[0].y+fishPos[1].y)/2-8,10,'hug');
+  activityCaption('Yüzgeçleri birbirlerine değdi; şimdi sımsıkı sarılıyorlar. ♡');
+ }
+ if(h.settled){positionEffect($('hugAura'),(fishPos[0].x+fishPos[1].x)/2,(fishPos[0].y+fishPos[1].y)/2-3)}
+}
+function revealOccasion(t){
+ const event=celebration;if(!event||event.revealed)return;
+ event.revealed=true;celebratedKey=event.key;try{localStorage.setItem('bal-prens-occasion-v1',event.key)}catch{}
+ const el=$('occasionMagic');if(el){el.dataset.tone=event.tone;$('occasionTitle').textContent=event.title;$('occasionMessage').textContent=event.message;$('occasionSymbol').textContent=event.symbol;el.hidden=false}
+ activityCaption(event.title+' — İki kalp, bir dünya. ♡');socialEnd=t+7400;
+ hearts(30,40,12,'celebration');hearts(70,40,12,'celebration');
+}
+function maybeOccasion(t){
+ if(t-lastOccasionCheck<850)return;lastOccasionCheck=t;
+ const event=romanticOccasion();if(!event||event.key===celebratedKey){occasionReadyAt=0;return}
+ if(!occasionReadyAt)occasionReadyAt=t+2700;
+ if(t>=occasionReadyAt&&!mode&&socialMode!=='celebrate'){occasionReadyAt=0;startSocial(t,'celebrate',event)}
+}
+function replayOccasion(){
+ const event=romanticOccasion();if(!event)return;
+ if(mode==='feed'){toast('Önce minikler birlikte yemeklerini bitirsin. ♡');return}
+ mode='';specialUntil=0;startSocial(performance.now(),'celebrate',event);
+}
+
 function startGift(t){
  giftGiver=1-giftGiver;const giver=giftGiver,receiver=1-giver,side=fishPos[giver].x<fishPos[receiver].x?-1:1;
  const source={x:side<0?21:79,y:59},mid=50+(-side)*4,offset=(getKissDistance()+15)/stageSize.w*50;
  gift={giver,receiver,side,source,stage:'find',created:t,revealAt:0,goalGiver:{x:mid+side*offset,y:47},goalReceiver:{x:mid-side*offset,y:47.3},color:giver===1?'rose':'gold'};
- if($('loveGift')){$('loveGift').hidden=false;$('loveGift').dataset.color=gift.color;$('loveGift').dataset.phase='find';$('giftSymbol').textContent=giver===1?'♥':'✦';positionEffect($('loveGift'),source.x,source.y)}
- activityCaption(fishName(giver)+' küçük bir sürpriz arıyor…')
+ if($('loveGift')){$('loveGift').hidden=false;$('loveGift').dataset.color=celebration?celebration.tone:gift.color;$('loveGift').dataset.phase='find';$('giftSymbol').textContent=celebration?.symbol||(giver===1?'♥':'✦');positionEffect($('loveGift'),source.x,source.y)}
+ activityCaption(celebration?fishName(giver)+' bugün için özel bir hediye hazırlıyor…':fishName(giver)+' küçük bir sürpriz arıyor…')
 }
 function giftGoals(){
  const g=gift;
@@ -124,7 +201,7 @@ function updateGift(t){
    g.stage='give';g.revealAt=t;if(el){el.dataset.phase='give';positionEffect(el,(f.x+fishPos[g.receiver].x)/2,45)}
    lastAutoHeart=t;hearts((f.x+fishPos[g.receiver].x)/2,44,11,'surprise');
    [g.giver,g.receiver].forEach(i=>{$('fish'+i).classList.add('fish-loved');setTimeout(()=>$('fish'+i).classList.remove('fish-loved'),2100)});
-   activityCaption(fishName(g.receiver)+' sürprizine çok sevindi! ♡');socialEnd=Math.max(socialEnd,t+2200);
+   activityCaption(fishName(g.receiver)+' sürprizine çok sevindi! ♡');socialEnd=Math.max(socialEnd,t+2200);if(socialMode==='celebrate')revealOccasion(t);
   }
  }
  if(g.stage==='give'&&t-g.revealAt>2200&&el)el.hidden=true;
@@ -174,16 +251,17 @@ function getKissDistance(){
  const width=i=>$('fish'+i)?.offsetWidth||Math.min(stageSize.w<530?stageSize.w*.42:stageSize.w*.24,225);
  return width(0)*fishPos[0].depth*.414+width(1)*fishPos[1].depth*.451+2;
 }
-function nextSocial(){return socialOrder[(socialOrder.indexOf(socialMode)+1)%socialOrder.length]}
-function startSocial(t,which='kiss'){
- hidePairEffects();socialMode=socialOrder.includes(which)?which:'kiss';socialStart=t;sociableSince=t||1;nearLast=false;nearSince=0;kissShown=false;heartComplete=false;
+function nextSocial(){return socialMode==='celebrate'?'hug':socialOrder[(socialOrder.indexOf(socialMode)+1)%socialOrder.length]}
+function startSocial(t,which='kiss',occasion=null){
+ hidePairEffects();socialMode=which==='celebrate'&&occasion?'celebrate':socialOrder.includes(which)?which:'kiss';if(socialMode==='celebrate')celebration={...occasion,revealed:false};socialStart=t;sociableSince=t||1;nearLast=false;nearSince=0;kissShown=false;heartComplete=false;
  const night=isRomanticNight(),factor=night?1.17:1;
  curveEntry=2600*factor;curveDuration=(socialMode==='heart'?14200:12000)*factor;
  orbitEntry=fishPos.map(f=>({x:f.x,y:f.y}));danceDirection=leader===1?1:-1;
  if(socialMode==='orbit'){orbitPhase=nearestCurvePhase(orbitCurve);socialEnd=t+curveEntry+curveDuration}
  else if(socialMode==='heart'){heartPhase=nearestCurvePhase(heartCurve);socialEnd=t+curveEntry+curveDuration+1600;danceTrails.forEach(tr=>tr.splice(0));}
  else if(socialMode==='kiss'){kissLeft=fishPos[1].x<=fishPos[0].x?1:0;kissGap=getKissDistance();socialEnd=t+7800*factor}
- else if(socialMode==='surprise'){socialEnd=t+10500*factor;startGift(t)}
+ else if(socialMode==='hug'){socialEnd=t+10500*factor;startHug(t)}
+ else if(socialMode==='surprise'||socialMode==='celebrate'){socialEnd=t+(socialMode==='celebrate'?18500:11500)*factor;startGift(t)}
  else if(socialMode==='sleep'){socialEnd=t+(night?15500:11300);startSleep()}
  else if(socialMode==='follow'){leader=1-leader;chooseGoal(fishPos[leader],leader);lastGoal=t;socialEnd=t+11000*factor}
  else socialEnd=t+8500*factor;
@@ -203,7 +281,8 @@ function socialGoals(t){
  if(!sociableSince)startSocial(t);
  if(t>=socialEnd)startSocial(t,nextSocial());
  if(socialMode==='orbit'||socialMode==='heart')return curveGoals(t);
- if(socialMode==='surprise'&&gift)return giftGoals();
+ if((socialMode==='surprise'||socialMode==='celebrate')&&gift)return giftGoals();
+ if(socialMode==='hug'&&hugPair)return hugGoals(t);
  if(socialMode==='sleep'&&sleepPair)return sleepGoals(t);
  if(socialMode==='kiss'){
   // Hold the approach briefly at the center, then drift apart without changing the inward pose.
@@ -225,7 +304,7 @@ function socialGoals(t){
 }
 function sampleDanceTrail(t){
  if(reduceMotion||t-lastTrailAt<52||socialMode==='heart'&&t-socialStart<curveEntry)return;lastTrailAt=t;
- const active=mode===''&&socialMode!=='sleep'&&(socialMode==='heart'||socialMode==='orbit'||isRomanticNight());
+ const active=mode===''&&!['sleep','hug','celebrate'].includes(socialMode)&&(socialMode==='heart'||socialMode==='orbit'||isRomanticNight());
  danceTrails.forEach((trail,i)=>{
   if(active)trail.push({x:fishPos[i].x,y:fishPos[i].y,t,heart:socialMode==='heart'});
   const lifetime=socialMode==='heart'?curveDuration+1800:isRomanticNight()?6800:3600;
@@ -256,7 +335,8 @@ function drawDanceTrails(t,w,h){
 function finishDanceEffects(t){
  if(mode)return;
  if(socialMode==='sleep')updateSleep(t);
- if(socialMode==='surprise')updateGift(t);
+ if(socialMode==='hug')updateHug(t);
+ if(socialMode==='surprise'||socialMode==='celebrate')updateGift(t);
  if(reduceMotion)return;
  if(socialMode==='kiss'&&!kissShown){
   const a=fishPos[0],b=fishPos[1],gap=Math.abs(a.x-b.x)*stageSize.w/100,dy=Math.abs(a.y-b.y)*stageSize.h/100;
@@ -273,7 +353,7 @@ function finishDanceEffects(t){
 // Keep both bodies distinct as they meet, overtake or turn. Work in real pixels.
 function keepFishApart(){
  const a=fishPos[0],b=fishPos[1],w=stageSize.w/100,h=stageSize.h/100;
- const spacing=Math.max(73,Math.min(145,stageSize.w*.17));
+ const spacing=!mode&&socialMode==='hug'?Math.max(68,Math.min(getKissDistance()*.72,stageSize.w*.145)):Math.max(73,Math.min(145,stageSize.w*.17));
  for(let pass=0;pass<2;pass++){
   let dx=(a.x-b.x)*w,dy=(a.y-b.y)*h,d=Math.hypot(dx,dy);
   if(d>=spacing)break;
@@ -288,7 +368,7 @@ function keepFishApart(){
  }
 }
 function nearbyLove(t){
- if(mode==='feed'||(!mode&&(socialMode==='sleep'||socialMode==='surprise'||socialMode==='kiss'&&!kissShown)))return;
+ if(mode==='feed'||(!mode&&(['sleep','surprise','hug','celebrate'].includes(socialMode)||socialMode==='kiss'&&!kissShown)))return;
  const a=fishPos[0],b=fishPos[1],d=Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
  const threshold=Math.min(235,Math.max(105,stageSize.w*.25));
  const close=d<=threshold;
@@ -357,7 +437,17 @@ function updateMeal(t){
   if(t-m.eatAt>=3300){m.phase='finished';m.ids.forEach(i=>$('fish'+i).classList.remove('fish-eating','fish-nibble'));activityCaption(m.both?'Birlikte doyup birbirlerine gülümsediler. ♡':'Minik balığımız doydu.');specialUntil=Math.min(specialUntil,t+1200)}
  }
 }
-function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden||document.body.classList.contains('locked')||!$('home').classList.contains('active')){requestAnimationFrame(animate);return}let active=t<specialUntil;
+function resumeClock(t){
+ if(!suspendedAt)return;const dt=Math.max(0,t-suspendedAt);suspendedAt=0;
+ if(sociableSince){socialStart+=dt;socialEnd+=dt}
+ if(specialUntil)specialUntil+=dt;
+ if(gift){gift.created+=dt;if(gift.revealAt)gift.revealAt+=dt}
+ if(sleepPair?.at)sleepPair.at+=dt;if(hugPair?.at)hugPair.at+=dt;
+ if(meal){meal.start+=dt;if(meal.firstAt)meal.firstAt+=dt;if(meal.eatAt)meal.eatAt+=dt}
+ lastGoal+=dt;nextBubble=t+800;nearSince=0;occasionReadyAt=0;danceTrails.forEach(tr=>tr.splice(0));
+}
+function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden||document.body.classList.contains('locked')||!$('home').classList.contains('active')){if(!suspendedAt)suspendedAt=t;requestAnimationFrame(animate);return}
+ resumeClock(t);maybeOccasion(t);let active=t<specialUntil;
  if(!active&&mode){if(mode==='feed')clearMeal();mode='';startSocial(t,nextSocial());}
  const pairGoals=!active?socialGoals(t):mode==='feed'&&meal?mealGoals(t):null;
  fishPos.forEach((f,i)=>{
@@ -365,23 +455,36 @@ function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;i
    if(mode==='love'||mode==='play'){goal={x:50+(i===0?-11:11),y:45+(i===0?-2:5)};if(mode==='play'){goal.x+=Math.sin(t*.0017+i*1.1)*8;goal.y+=Math.cos(t*.0018+i)*6}}
    else if(mode==='feed')goal={x:clamp(target.x+(i===0?-6:6),19,81),y:target.y+i*4};else goal={x:clamp(target.x+(i===0?-7:7),19,81),y:clamp(target.y+(i===0?-3:4),28,68)};
   }else if(active&&mode!=='feed'&&!state.light&&!activeFish.includes(i)){goal={x:f.x,y:f.y}}
-  const dx=goal.x-f.x,dy=goal.y-f.y;const dist=Math.hypot(dx,dy);
-  let speed=active?15.2:pairGoals&&socialMode==='follow'&&i!==leader?12.4:8.8;if(isRomanticNight()&&!active)speed*=.82;if(state.fish[i].h<45)speed*=.76;
-  speed*=.68+.32*Math.sin(t*.0017+f.wander)**2;
-  const slowdown=Math.min(1,dist/7.2);let vx=dx/Math.max(1,dist)*speed*slowdown,vy=dy/Math.max(1,dist)*speed*.80*slowdown;
-  if(goal.track){vx=(goal.vx||0)+dx*1.95;vy=(goal.vy||0)+dy*1.95;const px=Math.hypot(vx*stageSize.w/100,vy*stageSize.h/100),limit=clamp(stageSize.w*.27,110,205)*(isRomanticNight()?.83:1);if(px>limit){vx*=limit/px;vy*=limit/px}}
-  // Separation is measured in the actual viewport; both fish retain space even in narrow screens.
-  let ax=(f.x-o.x)*stageSize.w/100,ay=(f.y-o.y)*stageSize.h/100,d=Math.hypot(ax,ay);
-  let minD=Math.max(75,Math.min(stageSize.w*.17,144));if(d<minD&&d>1){let k=(1-d/minD)*10.5;vx+=ax/d*k;vy+=ay/d*k*.85}
-  if(!reduceMotion){const sway=goal.track?.14:1;vy+=Math.sin(t*.0015+f.wander)*.75*sway;vx+=Math.cos(t*.0012+f.wander)*.25*sway;}
-  const response=1-Math.exp(-elapsed*(goal.track?5.4:2.25));f.vx+=(vx-f.vx)*response;f.vy+=(vy-f.vy)*response;
+  const w=stageSize.w/100,h=stageSize.h/100,dx=goal.x-f.x,dy=goal.y-f.y,dist=Math.hypot(dx*w,dy*h);
+  const hunger=state.fish[i].h<45?.80:1,nightFactor=isRomanticNight()&&!active?.86:1;
+  const swimPulse=.84+.16*Math.sin(f.phase*.49+i*1.8),pace=(active?clamp(stageSize.w*.15,55,150):clamp(stageSize.w*.091,38,92))*nightFactor*hunger*swimPulse;
+  const approach=Math.min(1,dist/Math.max(25,stageSize.w*.05));let vx=dx*w/Math.max(1,dist)*pace*approach/w,vy=dy*h/Math.max(1,dist)*pace*approach/h;
+  if(goal.track){vx=(goal.vx||0)+dx*1.72;vy=(goal.vy||0)+dy*1.72}
+  // Swimming has momentum, with gentle anticipatory avoidance measured in real pixels.
+  const ax=(f.x-o.x)*w,ay=(f.y-o.y)*h,d=Math.hypot(ax,ay),hugging=!mode&&socialMode==='hug';
+  const minD=hugging?Math.max(68,Math.min(getKissDistance()*.72,stageSize.w*.145)):Math.max(75,Math.min(stageSize.w*.17,144));
+  if(d<minD+14&&d>1){const k=Math.pow(clamp(1-d/(minD+14),0,1),1.4)*48;vx+=ax/d*k/w;vy+=ay/d*k/h}
+  if(!reduceMotion){const sway=goal.track?.18:1;vy+=Math.sin(t*.0015+f.wander+i*.7)*.67*sway;vx+=Math.cos(t*.0011+f.wander)*.32*sway;}
+  const limit=goal.track?clamp(stageSize.w*.24,96,185)*(isRomanticNight()?.86:1):pace*1.16;
+  const projected=Math.hypot(vx*w,vy*h);if(projected>limit){vx*=limit/projected;vy*=limit/projected}
+  const response=1-Math.exp(-elapsed*(goal.track?4.2:2.25));
+  f.vx+=(vx-f.vx)*response;f.vy+=(vy-f.vy)*response;
   if(!reduceMotion){f.x+=f.vx*elapsed;f.y+=f.vy*elapsed}
   f.x=clamp(f.x,18,82);f.y=clamp(f.y,26,73);if(f.x<=18&&f.vx<0||f.x>=82&&f.vx>0)f.vx*=.3;
-  if(goal.face)f.face=goal.face;else if(Math.abs(f.vx)>1.25)f.face=f.vx>0?1:-1;
-  f.flip+=(f.face-f.flip)*(1-Math.exp(-elapsed*6.4));if(Math.abs(f.flip)<.075)f.flip=.075*Math.sign(f.face);
-  const desiredPitch=goal.face?0:clamp(Math.atan2(f.vy*stageSize.h,Math.max(.8,Math.abs(f.vx))*stageSize.w)*180/Math.PI,-22,22)*(f.face>0?1:-1);f.angle+=(desiredPitch-f.angle)*(1-Math.exp(-elapsed*3));
-  f.depth+=(.87+(f.y-27)/145-f.depth)*.025;
-  f.phase+=elapsed*((!mode&&socialMode==='sleep'&&sleepPair?.settled?1.4:4.4)+Math.hypot(f.vx,f.vy)*.76);
+  // Direction hysteresis prevents a fish twitching when it hovers. Turns take ~0.55 s.
+  const desiredFace=goal.face||((Math.abs(f.vx*w)>9)?Math.sign(f.vx):f.face);
+  if(f.yaw===undefined)f.yaw=f.face===1?0:Math.PI;
+  if(desiredFace!==f.face){if(goal.face||f.turnCandidate===desiredFace&&t-(f.turnCandidateAt||0)>140){f.face=desiredFace;f.turnCandidate=0}else if(f.turnCandidate!==desiredFace){f.turnCandidate=desiredFace;f.turnCandidateAt=t}}
+  else f.turnCandidate=0;
+  const yawTarget=f.face===1?0:Math.PI,maxTurn=elapsed*Math.PI/0.58;
+  f.yaw+=clamp(yawTarget-f.yaw,-maxTurn,maxTurn);f.flip=Math.cos(f.yaw);
+  const desiredPitch=goal.pitch??(goal.face?clamp(f.vy*h*.22,-8,8)*f.face:clamp(Math.atan2(f.vy*h,Math.max(9,Math.abs(f.vx*w)))*180/Math.PI,-18,18)*f.face);
+  f.angle+=(desiredPitch-f.angle)*(1-Math.exp(-elapsed*3.1));
+  const depth=.87+(f.y-27)/145+Math.sin(t*.0008+i*2)*.012;
+  f.depth+=(depth-f.depth)*(1-Math.exp(-elapsed*1.5));
+  const swimmingSpeed=Math.hypot(f.vx*w,f.vy*h);
+  f.phase+=elapsed*((!mode&&socialMode==='sleep'&&sleepPair?.settled?1.1:!mode&&socialMode==='hug'&&hugPair?.settled?1.9:3.7)+Math.min(6,swimmingSpeed*.064));
+
  });
  if(t>=nextBubble&&state.air&&!reduceMotion){nextBubble=t+900+Math.random()*1900;let i=Math.random()<.5?0:1,f=fishPos[i];floating.push({x:(f.x+f.face*5)*stageSize.w/100,y:(f.y-3)*stageSize.h/100,start:t,life:2.8+Math.random()*1.6,size:2+Math.random()*3,phase:Math.random()*6});}
  if(!reduceMotion)keepFishApart();if(mode==='feed')updateMeal(t);finishDanceEffects(t);nearbyLove(t);sampleDanceTrail(t);pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
@@ -456,10 +559,11 @@ document.addEventListener('click',e=>{const btn=e.target.closest('[data-action]'
 $('danceBtn').addEventListener('click',()=>{
  if(mode==='feed'){toast('Önce minikler birlikte yemeğini bitirsin. ♡');return}
  previousFocus=document.activeElement;
- dialog('Birlikte dans edelim','Bal Kız ve Küçük Prens için bir hareket seç.',[['kiss','♡ Minik öpücük'],['orbit','✧ Dairesel dans'],['heart','♥ Kalp dansı'],['follow','Birbirlerini takip etsinler'],['glide','Yan yana süzülsünler'],['sleep','☾ Birlikte uyusunlar'],['surprise','✦ Birbirlerine sürpriz yapsınlar']],choice=>{
+ dialog('Birlikte dans edelim','Bal Kız ve Küçük Prens için bir hareket seç.',[['kiss','♡ Minik öpücük'],['hug','♡ Birbirlerine sarılsınlar'],['orbit','✧ Dairesel dans'],['heart','♥ Kalp dansı'],['follow','Birbirlerini takip etsinler'],['glide','Yan yana süzülsünler'],['sleep','☾ Birlikte uyusunlar'],['surprise','✦ Birbirlerine sürpriz yapsınlar']],choice=>{
   if(mode==='feed')return;mode='';specialUntil=0;startSocial(performance.now(),choice);toast(danceLabels[choice]||'Dans başlıyor. ♡')
  });
 });
+$('occasionBtn').addEventListener('click',replayOccasion);
 $('loveBtn').addEventListener('click',()=>showLove());$('nightBtn').addEventListener('click',()=>action('night'));
 [0,1].forEach(i=>{
  const el=$('fish'+i);
@@ -478,4 +582,4 @@ $('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)docu
 window.aquariumLocalNotes=()=>Array.isArray(state.notes)?state.notes.slice():[];
 window.removeAquariumLocalNote=id=>{state.notes=state.notes.filter(n=>n.id!==id);persist();};
 setInterval(()=>{let hrs=Math.min(1,Math.max(1/120,(Date.now()-state.updated)/3600000));state.fish.forEach(f=>{f.h=clamp(f.h-hrs*2.1,20);f.m=clamp(f.m-hrs*.9,35)});state.quality=clamp(state.quality-hrs*(state.filter?1.1:3.3),35);state.oxygen=clamp(state.oxygen+hrs*(state.air?.3:-4),35);persist();render()},30000);
-window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});render();
+window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!suspendedAt)suspendedAt=performance.now()}else render()});render();
