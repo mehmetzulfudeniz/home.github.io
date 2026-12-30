@@ -1,0 +1,149 @@
+'use strict';
+const $=id=>document.getElementById(id), clamp=(v,min=0,max=100)=>Math.min(max,Math.max(min,v)), key='prens-bal-kiz-v1';
+const fresh=()=>({created:Date.now(),updated:Date.now(), fish:[{h:85,m:92},{h:85,m:94}],quality:96,oxygen:94,temp:20,filter:true,air:true,light:true,theme:'emerald',love:0,care:0,logs:[],notes:[],lastFeed:0,test:null});
+let state=fresh();try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&Array.isArray(saved.fish)&&saved.fish.length===2){state={...fresh(),...saved};}}catch{}
+const themes={emerald:'Zümrüt bahçesi',rose:'Pembe rüya',moon:'Ay ışığı',sunset:'Altın saat'};
+if(!themes[state.theme])state.theme='emerald';
+const aquarium=$('aquarium'), reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function persist(){state.updated=Date.now();try{localStorage.setItem(key,JSON.stringify(state));}catch{}}
+function aging(){let elapsed=Math.min(24,Math.max(0,(Date.now()-state.updated)/3600000));if(elapsed>.002){state.fish.forEach(f=>{f.h=clamp(f.h-elapsed*2.1,20);f.m=clamp(f.m-elapsed*.9,35)});state.quality=clamp(state.quality-elapsed*(state.filter?1.1:3.3),35);state.oxygen=clamp(state.oxygen+elapsed*(state.air?.3:-4),35);}persist()}
+aging();
+let toastTimer;function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2800)}
+function record(label,icon='♡',isCare=true){if(isCare)state.care++;state.logs.unshift({label,icon,date:Date.now()});state.logs=state.logs.slice(0,60);persist();render();}
+const percent=v=>Math.round(v)+'%';
+function render(){
+ const days=Math.max(1,Math.floor((Date.now()-state.created)/86400000)+1);
+ $('dayCount').textContent=days+'. gün';$('memoryDays').textContent=days;$('memoryLove').textContent=state.love;$('memoryCare').textContent=state.care;
+ state.fish.forEach((f,i)=>{f.h=clamp(f.h);f.m=clamp(f.m);$('h'+i).textContent=percent(f.h);$('m'+i).textContent=percent(f.m);$('hb'+i).style.width=percent(f.h);$('mb'+i).style.width=percent(f.m);
+ let good=f.h>=45&&f.m>=50&&state.quality>=55&&state.oxygen>=55&&state.temp>=18&&state.temp<=23;
+ $('health'+i).textContent=good?'♡ Sağlıklı':'♡ Biraz ilgi istiyor';$('health'+i).style.color=good?'#a9e2c4':'#efca98';
+ $('fish'+i+'Desc').textContent=f.h<40?'Acıkmış':f.m<55?'İlgi bekliyor':!state.light?'Dinleniyor':i===0?'Meraklı ve neşeli':'Huzurlu ve sevecen'});
+ $('waterVal').textContent=percent(state.quality);$('wb').style.width=percent(state.quality);$('oxygenVal').textContent=percent(state.oxygen);$('ob').style.width=percent(state.oxygen);
+ $('tempVal').textContent=state.temp+'°C';$('stageTemp').textContent=state.temp+'°C';$('tempLabel').textContent=state.temp+'°C';$('temperature').value=state.temp;
+ $('filterState').textContent='Filtre '+(state.filter?'açık':'kapalı');$('filterDot').classList.toggle('off',!state.filter);$('lightState').textContent=state.light?'Gün ışığı':'Gece modu';$('lightDot').classList.toggle('off',!state.light);$('nightBtn').textContent=state.light?'☼':'☾';$('nightBtn').setAttribute('aria-pressed',String(!state.light));
+ aquarium.classList.toggle('night',!state.light);aquarium.classList.toggle('no-air',!state.air);aquarium.dataset.theme=state.theme;$('sceneName').textContent=themes[state.theme];document.querySelectorAll('button.theme-card').forEach(b=>{let yes=b.dataset.theme===state.theme;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',String(yes))});
+ $('fishMood').textContent=state.fish.some(f=>f.h<40)?'Minikler biraz acıkmış.':state.quality<55?'Suyu tazeleme zamanı.':!state.light?'Tatlı rüyalar, minik kalpler.':'İki minik kalp, huzur içinde yüzüyor.';
+ document.querySelector('[data-action="filterToggle"]').textContent=state.filter?'Filtreyi kapat':'Filtreyi aç';document.querySelector('[data-action="airToggle"]').textContent=state.air?'Hava motorunu kapat':'Hava motorunu aç';document.querySelector('[data-action="night"]').textContent=state.light?'Gece moduna geç':'Gün ışığını aç';
+ const log=$('careLog');log.replaceChildren();if(!state.logs.length){let p=document.createElement('p');p.className='empty';p.textContent='İlk bakım anımızı bekliyoruz. ♡';log.append(p)}else state.logs.slice(0,12).forEach(l=>{let row=document.createElement('div');row.className='log-entry';let ico=document.createElement('i');ico.textContent=l.icon;let label=document.createElement('span');label.textContent=l.label;let time=document.createElement('time');time.textContent=new Date(l.date).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});row.append(ico,label,time);log.append(row)});
+ if(state.test){let r=$('testResult');r.replaceChildren();for(let [name,value] of Object.entries(state.test)){let div=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');small.textContent=name;strong.textContent=value;div.append(small,strong);r.append(div)}}
+ renderNotes();
+}
+const care=[
+ ['◉','orange','Beslenme','Küçük porsiyonları seç, iki balığı ayrı ayrı ya da birlikte besle.','feed','Yem ver'],
+ ['◒','blue','Kısmi su değişimi','Su kalitesini iyileştir, taze ve güvenli su ekle.','water','Su değiştir'],
+ ['◌','teal','Havalandırma','Oksijeni artırarak miniklerin rahat yüzmesini sağla.','oxygen','Havalandır'],
+ ['◉','blue','Filtre kontrolü','Filtrenin çalışmasını kontrol et.','filterToggle','Filtreyi kapat'],
+ ['✧','teal','Filtre bakımı','Filtreyi nazikçe temizle; yararlı bakterileri koru.','filterClean','Filtreyi temizle'],
+ ['✦','blue','Dip temizliği','Yem artıklarını ve biriken atıkları uzaklaştır.','gravel','Dip temizle'],
+ ['◇','teal','Cam ve dekor','Camın yosununu temizle, saklanma alanlarını düzenle.','glass','Camı temizle'],
+ ['◌','blue','Hava motoru','Hava kabarcıklarının akışını değiştir.','airToggle','Hava motorunu kapat'],
+ ['☾','pink','Işık ve dinlenme','Gündüz ve gece düzenini koru.','night','Gece moduna geç'],
+ ['♡','pink','Sevgi ve oyun','Birbirlerine yakın yüzmelerini ve mutlu olmalarını sağla.','play','Oyun oyna'],
+ ['⊕','orange','Sağlık kontrolü','İştah, yüzüş ve genel iyi oluşu gözlemle.','health','Kontrol et'],
+ ['✿','teal','Bitki bakımı','Sanal bitki örtüsünü ve saklanma alanlarını düzenle.','plants','Bitkileri düzenle']
+];
+$('careGrid').innerHTML=care.map(([ic,c,n,d,a,l])=>'<article class="care-card"><span class="action-icon '+c+'">'+ic+'</span><h3>'+n+'</h3><p>'+d+'</p><button data-action="'+a+'">'+l+'</button></article>').join('');
+
+// Continuous steering plus a deformable sprite: fish body and tail do not move as a rigid photograph.
+let fishPos=[
+ {x:29,y:43,vx:7.2,vy:0,face:1,flip:1,angle:0,depth:1,phase:0,goal:{x:66,y:43},wander:0},
+ {x:72,y:59,vx:-6.4,vy:0,face:-1,flip:-1,angle:0,depth:.94,phase:2.6,goal:{x:34,y:62},wander:2.2}
+];
+let specialUntil=0,mode='',target={x:50,y:46},activeFish=[0,1],lastFrame=performance.now(),lastDraw=0,lastGoal=performance.now(),goalInterval=4500,stageSize={w:900,h:500};
+const stageCan=$('waterFx'),stageCtx=stageCan.getContext('2d'),ripples=[],floating=[];
+const spriteW=360,spriteH=240,fishCanvases=[];
+const dims=()=>{let r=aquarium.getBoundingClientRect();if(r.width>10&&r.height>10){stageSize={w:r.width,h:r.height};let d=Math.min(2,devicePixelRatio||1);stageCan.width=Math.round(r.width*d);stageCan.height=Math.round(r.height*d);stageCtx.setTransform(d,0,0,d,0,0)}};
+new ResizeObserver(dims).observe(aquarium);dims();
+[0,1].forEach(i=>{
+ const node=$('fish'+i),img=node.querySelector('img'),c=document.createElement('canvas');c.width=spriteW;c.height=spriteH;c.setAttribute('aria-hidden','true');node.insertBefore(c,img.nextSibling);
+ const cx=c.getContext('2d',{alpha:true});const source=document.createElement('canvas');source.width=spriteW;source.height=spriteH;const sx=source.getContext('2d');
+ const data={node,img,c,cx,source,ready:false,orig:i===0?1:-1};fishCanvases.push(data);
+ function prepare(){if(!img.naturalWidth)return;sx.clearRect(0,0,spriteW,spriteH);const scale=Math.min(spriteW/img.naturalWidth,spriteH/img.naturalHeight)*.96,w=img.naturalWidth*scale,h=img.naturalHeight*scale;sx.drawImage(img,(spriteW-w)/2,(spriteH-h)/2,w,h);data.ready=true;node.classList.add('rendered')}
+ if(img.complete)prepare();else img.addEventListener('load',prepare,{once:true});
+});
+// Change direction with a short body roll, a flexible tail, fin beat and variable glide.
+function drawFish(f,i,t){const d=fishCanvases[i];if(!d.ready)return;const cx=d.cx,speed=Math.hypot(f.vx,f.vy);const sw=6,amp=reduceMotion?0:3.0+Math.min(7,speed*.6);const stride=2.7+Math.min(3.7,speed*.21);const tm=t*.001;
+ cx.clearRect(0,0,spriteW,spriteH);
+ for(let x=0;x<spriteW;x+=sw){const u=x/spriteW,tail=d.orig===1?1-u:u;const influence=tail<.29?.12:Math.pow((tail-.29)/.71,1.8);const wave=Math.sin(f.phase-tail*3.9)*amp*influence + Math.sin(tm*2.4+tail*4+i)*.7;const stretch=1+Math.sin(f.phase-tail*3.2)*influence*.026;const h=spriteH*stretch;cx.drawImage(d.source,x,0,Math.min(sw+1,spriteW-x),spriteH,x,(spriteH-h)/2+wave,Math.min(sw+1,spriteW-x),h);}
+ // The original image faces right for Prens, left for Bal Kız. Smooth roll through a turn.
+ const mirror=f.flip*d.orig;d.c.style.transform='rotate('+(f.angle*(mirror>=0?1:-1)).toFixed(2)+'deg) scaleX('+mirror.toFixed(3)+') scaleY('+(1+Math.sin(tm*2.1+i)*.009).toFixed(3)+')';
+}
+function ripple(x,y){ripples.push({x,y,created:performance.now()});if(ripples.length>12)ripples.shift()}
+function pose(){fishPos.forEach((f,i)=>{let node=$('fish'+i);node.style.left=f.x+'%';node.style.top=f.y+'%';node.style.transform='translate(-50%,-50%) scale('+f.depth.toFixed(3)+')';node.style.zIndex=String(f.y>50?7:6)})}
+function chooseGoal(f,i){const onward=f.x<48?1:-1;f.goal={x:clamp(f.x+onward*(22+Math.random()*30),20,80),y:32+Math.random()*34};f.wander=Math.random()*Math.PI*2}
+function drawWater(t){if(!stageCtx||reduceMotion)return;const {w,h}=stageSize;stageCtx.clearRect(0,0,w,h);
+ for(let j=ripples.length-1;j>=0;j--){const r=ripples[j],p=(t-r.created)/1300;if(p>=1){ripples.splice(j,1);continue}stageCtx.strokeStyle='rgba(199,246,249,'+(.35*(1-p))+')';stageCtx.lineWidth=1.4;stageCtx.beginPath();stageCtx.ellipse(r.x*w,r.y*h,10+75*p,4+35*p,0,0,Math.PI*2);stageCtx.stroke();}
+ for(let j=floating.length-1;j>=0;j--){const f=floating[j],dt=(t-f.start)/1000;if(dt>f.life){floating.splice(j,1);continue}const x=f.x+Math.sin(dt*2+f.phase)*7,y=f.y-dt*15,size=f.size*(1+dt*.12);stageCtx.strokeStyle='rgba(222,253,252,'+(.42*(1-dt/f.life))+')';stageCtx.lineWidth=.8;stageCtx.beginPath();stageCtx.arc(x,y,size,0,Math.PI*2);stageCtx.stroke();}
+}
+let nextBubble=performance.now()+1500;
+function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden){requestAnimationFrame(animate);return}let active=t<specialUntil;
+ if(!active&&mode){mode='';fishPos.forEach(chooseGoal);lastGoal=t;}
+ if(!active&&t-lastGoal>goalInterval){fishPos.forEach(chooseGoal);lastGoal=t;goalInterval=3800+Math.random()*3500}
+ let cx=(fishPos[0].x+fishPos[1].x)/2,cy=(fishPos[0].y+fishPos[1].y)/2;
+ fishPos.forEach((f,i)=>{
+  const o=fishPos[1-i];let goal={...f.goal};if(active&&activeFish.includes(i)){
+   if(mode==='love'||mode==='play'){goal={x:50+(i===0?-11:11),y:45+(i===0?-2:5)};if(mode==='play'){goal.x+=Math.sin(t*.0017+i*1.1)*8;goal.y+=Math.cos(t*.0018+i)*6}}
+   else if(mode==='feed')goal={x:clamp(target.x+(i===0?-6:6),19,81),y:target.y+i*4};else goal={x:clamp(target.x+(i===0?-7:7),19,81),y:clamp(target.y+(i===0?-3:4),28,68)};
+  }else if(!state.light){goal={x:i===0?35:64,y:63+i*5}}
+  const dx=goal.x-f.x,dy=goal.y-f.y;const dist=Math.hypot(dx,dy);
+  let speed=state.light?(active?12.8:7.2):2.6;if(state.fish[i].h<45)speed*=.76;
+  speed*=.65+.35*Math.sin(t*.002+f.wander)**2;
+  const slowdown=Math.min(1,dist/10);let vx=dx/Math.max(1,dist)*speed*slowdown,vy=dy/Math.max(1,dist)*speed*.80*slowdown;
+  // Separation is measured in the actual viewport; both fish retain space even in narrow screens.
+  let ax=(f.x-o.x)*stageSize.w/100,ay=(f.y-o.y)*stageSize.h/100,d=Math.hypot(ax,ay);
+  let minD=Math.max(70,Math.min(stageSize.w*.19,135));if(d<minD&&d>1){let k=(1-d/minD)*7;vx+=ax/d*k;vy+=ay/d*k*.85}
+  // Mild schooling pull encourages the pair to remain visually near each other, not overlap.
+  if(!active&&d>stageSize.w*.58){vx+=(cx-f.x)*.035;vy+=(cy-f.y)*.035}
+  if(!reduceMotion){vy+=Math.sin(t*.0015+f.wander)*.75;vx+=Math.cos(t*.0012+f.wander)*.25;}
+  const response=1-Math.exp(-elapsed*2.7);f.vx+=(vx-f.vx)*response;f.vy+=(vy-f.vy)*response;
+  if(!reduceMotion){f.x+=f.vx*elapsed;f.y+=f.vy*elapsed}
+  f.x=clamp(f.x,18,82);f.y=clamp(f.y,26,73);if(f.x<=18&&f.vx<0||f.x>=82&&f.vx>0)f.vx*=.3;
+  if(Math.abs(f.vx)>1.25)f.face=f.vx>0?1:-1;
+  f.flip+=(f.face-f.flip)*(1-Math.exp(-elapsed*6.4));if(Math.abs(f.flip)<.075)f.flip=.075*Math.sign(f.face);
+  const desiredPitch=clamp(Math.atan2(f.vy*stageSize.h,Math.max(.8,Math.abs(f.vx))*stageSize.w)*180/Math.PI,-15,15)*(f.face>0?1:-1);f.angle+=(desiredPitch-f.angle)*(1-Math.exp(-elapsed*3));
+  f.depth+=(.87+(f.y-27)/145-f.depth)*.025;
+  f.phase+=elapsed*(6.1+Math.hypot(f.vx,f.vy)*.59);
+ });
+ if(t>=nextBubble&&state.air&&!reduceMotion){nextBubble=t+900+Math.random()*1900;let i=Math.random()<.5?0:1,f=fishPos[i];floating.push({x:(f.x+f.face*5)*stageSize.w/100,y:(f.y-3)*stageSize.h/100,start:t,life:2.8+Math.random()*1.6,size:2+Math.random()*3,phase:Math.random()*6});}
+ pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
+}
+pose();requestAnimationFrame(animate);
+for(let i=0;i<22;i++){let b=document.createElement('span');b.className='bubble';b.style.setProperty('--x',(5+Math.random()*90)+'%');b.style.setProperty('--sz',(3+Math.random()*11)+'px');b.style.setProperty('--dur',(5+Math.random()*9)+'s');b.style.setProperty('--delay',(-Math.random()*14)+'s');b.style.setProperty('--drift',((Math.random()-.5)*55)+'px');$('bubbles').append(b)}
+function hearts(x,y,n=5){if(reduceMotion)return;for(let i=0;i<n;i++){let h=document.createElement('span');h.className='particle';h.textContent=i%2?'♡':'♥';h.style.left=(x+(Math.random()-.5)*10)+'%';h.style.top=(y+(Math.random()-.5)*7)+'%';h.style.setProperty('--dx',(Math.random()-.5)*100+'px');h.style.animationDelay=(i*.12)+'s';$('particles').append(h);setTimeout(()=>h.remove(),3500)}}
+function showLove(indices=[0,1]){indices.forEach(i=>{state.fish[i].m=clamp(state.fish[i].m+6);hearts(fishPos[i].x,fishPos[i].y,4)});state.love++;activeFish=indices;mode='love';specialUntil=performance.now()+3200;record(indices.length===2?'İki kalbe sevgi gönderildi.':(indices[0]===0?'Küçük Prens':'Bal Kız')+' sevildi.','♡',false);toast('Sevgi, suya karıştı. ♡')}
+function feed(choice){let now=Date.now();if(now-state.lastFeed<15000){toast('Minikler yeni yedi; biraz bekleyelim.');return}let ids=choice==='0'?[0]:choice==='1'?[1]:[0,1];if(ids.every(i=>state.fish[i].h>=97)){toast('Miniklerin karnı zaten tok. Biraz sonra!');return}
+ state.lastFeed=now;ids.forEach(i=>{state.fish[i].h=clamp(state.fish[i].h+18);state.fish[i].m=clamp(state.fish[i].m+3)});state.quality=clamp(state.quality-2);let x=ids.length===2?50:fishPos[ids[0]].x;target={x,y:39};activeFish=ids;mode='feed';specialUntil=performance.now()+4500;
+ for(let i=0;i<13;i++){let p=document.createElement('span');p.className='pellet';p.style.left=(x+(Math.random()-.5)*23)+'%';p.style.top=(23+Math.random()*18)+'%';p.style.animationDelay=Math.random()*.5+'s';$('particles').append(p);setTimeout(()=>p.remove(),4700)}record(ids.length===2?'İki balığa yem verildi.':(ids[0]===0?'Küçük Prens':'Bal Kız')+' beslendi.','◉');toast('Afiyet olsun, minik sevgililer!')}
+function water(choice){let pct=Number(choice);state.quality=clamp(state.quality+(pct/25)*22);state.oxygen=clamp(state.oxygen+5);state.fish.forEach(f=>f.m=clamp(f.m+2));record('%'+pct+' kısmi su değişimi yapıldı.','◒');toast('Taze, berrak su geldi!');aquarium.animate([{filter:'brightness(1)'},{filter:'brightness(1.18)'},{filter:'brightness(1)'}],{duration:1100})}
+let confirmAction=null;function dialog(title,desc,options,onConfirm){$('modalTitle').textContent=title;$('modalText').textContent=desc;const el=$('modalOptions');el.replaceChildren();options.forEach(([value,label],i)=>{let row=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='radio';input.name='option';input.value=value;input.checked=i===0;span.textContent=label;row.append(input,span);el.append(row)});confirmAction=onConfirm;$('modal').hidden=false;$('modalConfirm').focus()}
+let previousFocus=null;function closeDialog(){ $('modal').hidden=true;confirmAction=null;if(previousFocus)previousFocus.focus() }
+$('closeModal').addEventListener('click',closeDialog);$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeDialog()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)closeDialog()});$('modalConfirm').addEventListener('click',()=>{let value=$('modalOptions').querySelector('input:checked')?.value;let fn=confirmAction;closeDialog();if(fn)fn(value)});
+function action(a){previousFocus=document.activeElement;switch(a){
+ case'feed':dialog('Minik ziyafet','Az miktarda, keyifle. Hangi dostumuzu besleyelim?',[['both','İkisine birden'],['0','Küçük Prens'],['1','Bal Kız']],feed);break;
+ case'water':dialog('Suyu tazeleyelim','Kısmi su değişimiyle sanal akvaryumun kalitesini iyileştir.',[['15','%15 kısmi değişim'],['25','%25 kısmi değişim']],water);break;
+ case'oxygen':state.oxygen=clamp(state.oxygen+14);state.air=true;record('Su havalandırıldı.','◌');toast('Bolca taze oksijen!');break;
+ case'filterToggle':state.filter=!state.filter;record('Filtre '+(state.filter?'açıldı.':'kapatıldı.'),'✧');toast(state.filter?'Filtre çalışıyor.':'Filtre kapalı; su kalitesi düşebilir.');break;
+ case'filterClean':state.quality=clamp(state.quality+12);state.filter=true;record('Filtre bakımı yapıldı.','✧');toast('Filtre temiz ve hazır.');break;
+ case'gravel':state.quality=clamp(state.quality+11);record('Dipteki yem artıkları temizlendi.','✦');toast('Dip artık tertemiz.');break;
+ case'glass':state.quality=clamp(state.quality+4);record('Cam ve dekor temizlendi.','◇');toast('Dünyamız ışıl ışıl!');break;
+ case'airToggle':state.air=!state.air;record('Hava motoru '+(state.air?'açıldı.':'kapatıldı.'),'◌');toast(state.air?'Kabarcıklar geri geldi.':'Hava motoru kapalı.');break;
+ case'night':state.light=!state.light;if(!state.light)state.fish.forEach(f=>f.m=clamp(f.m+2));record(state.light?'Gün ışığı açıldı.':'Gece modu başladı.','☾');toast(state.light?'Günaydın, minikler!':'İyi geceler, iki güzel kalp.');break;
+ case'play':state.fish.forEach(f=>f.m=clamp(f.m+8));activeFish=[0,1];mode='play';specialUntil=performance.now()+5500;hearts(50,47,10);record('Birlikte oyun oynadılar.','♡');toast('Birbirlerine doğru yüzüyorlar!');break;
+ case'health': {let good=state.fish.every(f=>f.h>=45&&f.m>=50)&&state.quality>=55&&state.oxygen>=55&&state.temp>=18&&state.temp<=23;dialog('Miniklerin sağlık kontrolü',good?'İştah, hareket ve sanal su dengesi iyi görünüyor.':'Minikler biraz bakım istiyor. Tokluk, su kalitesi, oksijen ve sıcaklık göstergelerine göz at.',[],()=>record(good?'Sağlık kontrolü: iyi.':'Sağlık kontrolü: ilgi gerekli.','♡'));break}
+ case'plants':state.fish.forEach(f=>f.m=clamp(f.m+3));record('Bitkiler ve saklanma alanları düzenlendi.','✿');toast('Minikler yeni saklanma yerlerini sevdi.');break;
+ case'test':state.test={'pH':(7.2+(100-state.quality)/200).toFixed(1),'Amonyak':state.quality>80?'0 mg/L':'Yüksek','Nitrit':state.quality>70?'0 mg/L':'Yüksek','Nitrat':Math.round((100-state.quality)*.5)+' mg/L','Ölçüm':'Sanal'};record('Sanal su testi yapıldı.','◒');toast('Sanal su testi hazır.');break;
+ }}
+document.addEventListener('click',e=>{const btn=e.target.closest('[data-action]');if(btn)action(btn.dataset.action)});
+$('loveBtn').addEventListener('click',()=>showLove());$('nightBtn').addEventListener('click',()=>action('night'));
+[0,1].forEach(i=>{$('fish'+i).addEventListener('click',e=>{e.stopPropagation();showLove([i])});$('fish'+i).addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showLove([i])}})});
+aquarium.addEventListener('click',e=>{if(e.target.closest('button,.fish,.stage-header,.stage-bottom'))return;let r=aquarium.getBoundingClientRect();target={x:clamp((e.clientX-r.left)/r.width*100,20,80),y:clamp((e.clientY-r.top)/r.height*100,30,66)};mode='touch';activeFish=[0,1];specialUntil=performance.now()+3500;ripple(target.x/100,target.y/100);hearts(target.x,target.y,2)});
+$('temperature').addEventListener('input',e=>{state.temp=Number(e.target.value);$('tempLabel').textContent=state.temp+'°C';$('stageTemp').textContent=state.temp+'°C';$('tempVal').textContent=state.temp+'°C'});$('temperature').addEventListener('change',()=>record('Sıcaklık '+state.temp+'°C olarak ayarlandı.','☼'));
+document.querySelectorAll('.theme-card').forEach(b=>b.addEventListener('click',()=>{state.theme=b.dataset.theme;persist();render();toast(themes[state.theme]+' teması açıldı.');aquarium.scrollIntoView({behavior:'smooth',block:'nearest'})}));
+function tab(name){if(!['home','memories'].includes(name))name='home';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===name));document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')});window.scrollTo({top:0,behavior:'smooth'})}
+document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab(b.dataset.tab);history.replaceState(null,'','#'+b.dataset.tab)}));document.querySelector('.brand').addEventListener('click',()=>tab('home'));window.addEventListener('hashchange',()=>tab(location.hash.slice(1)));tab(location.hash.slice(1));
+$('careLink').addEventListener('click',()=>$('care').scrollIntoView({behavior:'smooth'}));
+$('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('Tarayıcı tam ekranı desteklemiyor.'));else toast('Tarayıcı tam ekranı desteklemiyor.')});
+function renderNotes(){let notes=$('notes');notes.replaceChildren();if(!state.notes.length){let p=document.createElement('p');p.className='empty';p.textContent='Burada henüz anı yok. İlkini birlikte oluşturun.';notes.append(p)}state.notes.forEach(n=>{let card=document.createElement('article');card.className='note';let del=document.createElement('button');del.textContent='Sil';del.setAttribute('aria-label','Anıyı sil');del.onclick=()=>{if(confirm('Bu anıyı silmek istediğine emin misin?')){state.notes=state.notes.filter(x=>x.id!==n.id);persist();renderNotes()}};let t=document.createElement('small');t.textContent=new Date(n.date).toLocaleString('tr-TR');let p=document.createElement('p');p.textContent=n.text;card.append(del,t,p);notes.append(card)})}
+$('saveNote').addEventListener('click',()=>{const text=$('noteInput').value.trim();if(!text){$('noteInput').focus();return}state.notes.unshift({id:String(Date.now())+Math.random(),date:Date.now(),text});$('noteInput').value='';persist();renderNotes()});
+setInterval(()=>{let hrs=Math.min(1,Math.max(1/120,(Date.now()-state.updated)/3600000));state.fish.forEach(f=>{f.h=clamp(f.h-hrs*2.1,20);f.m=clamp(f.m-hrs*.9,35)});state.quality=clamp(state.quality-hrs*(state.filter?1.1:3.3),35);state.oxygen=clamp(state.oxygen+hrs*(state.air?.3:-4),35);persist();render()},30000);
+window.addEventListener('pagehide',persist);render();

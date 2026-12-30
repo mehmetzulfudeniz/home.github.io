@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#091e25"><meta name="description" content="Küçük Prens ve Bal Kız'ın sevgiyle büyüyen minik dünyası."><title>Küçük Prens &amp; Bal Kız — Bizim küçük dünyamız</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="topbar"><a class="brand" href="#home"><span class="brand-icon">♡</span><span><strong>Küçük Prens <i>&</i> Bal Kız</strong><small>İKİ KALP, BİR DÜNYA</small></span></a><nav><button class="nav-btn active" data-tab="home">Akvaryum</button><button class="nav-btn" data-tab="memories">Anılarımız</button><button class="nav-btn" id="musicNav">♪ Müzik</button></nav><button class="icon-button" id="fullscreen" title="Tam ekran" aria-label="Tam ekran">⛶</button></header>
+<main>
+<section id="home" class="page active">
+<div class="heading"><div><div class="eyebrow"><span class="live-dot"></span> BİZİM KÜÇÜK DÜNYAMIZ</div><h1>Birlikte, <em>her damlada.</em></h1><p>Sevgimiz kadar güzel bir dünya, iki minik kalp için.</p></div><div class="day-chip"><span>♡</span><div><small>Birlikte geçen</small><strong id="dayCount">1. gün</strong></div></div></div>
+<div class="main-grid">
+<div class="aquarium-wrap">
+<div class="aquarium" id="aquarium" data-theme="emerald" tabindex="0" aria-label="İki balığın sanal akvaryumu. Yem vermek veya sevgi göstermek için etkileşim kurun.">
+<div class="scene-bg" id="sceneBg"></div><div class="light-ray"></div><div class="glass"></div><div class="water-top"></div>
+<div class="stage-header"><div class="stage-title"><span class="live-dot"></span> <span id="sceneName">Zümrüt bahçesi</span></div><div class="stage-meta"><span id="stageTemp">20°C</span><span>✦</span><button id="nightBtn" title="Işığı aç veya kapat" aria-label="Işığı değiştir">☼</button></div></div>
+<div id="bubbles" aria-hidden="true"></div><canvas id="waterFx" aria-hidden="true"></canvas><div id="particles" aria-hidden="true"></div>
+<div id="fish0" class="fish" role="button" tabindex="0" aria-label="Küçük Prens'e sevgi göster"><img src="assets/prens.webp" alt="Altın turuncu yavru Japon balığı"><span>Küçük Prens</span></div>
+<div id="fish1" class="fish" role="button" tabindex="0" aria-label="Bal Kız'a sevgi göster"><img src="assets/bal.webp" alt="İnci beyazı ve pembe yavru Japon balığı"><span>Bal Kız</span></div>
+<div class="stage-bottom"><span id="fishMood">İki minik kalp, huzur içinde yüzüyor.</span><button id="loveBtn" class="love-button">♡ <span>Sevgi gönder</span></button></div>
+<div class="scene-toast" id="toast" aria-live="polite"></div>
+</div>
+<div class="tank-base"><div class="base-grain"></div><div class="base-name">Küçük Prens <span>♡</span> Bal Kız</div><span class="base-caption">Hep yan yana.</span></div>
+<div class="music-player" id="musicPlayer"><button class="music-play" id="musicPlay" title="Müziği başlat" aria-label="Müziği başlat">▶</button><div class="music-current"><span class="music-live"><i class="live-dot"></i> <span id="musicStatus">Canlı müzik</span></span><strong id="musicTitle">İki Kalp · Akvaryum Teması</strong></div><button class="music-control" id="musicPrev" title="Önceki parça" aria-label="Önceki parça">⏮</button><button class="music-control" id="musicNext" title="Sonraki parça" aria-label="Sonraki parça">⏭</button><button class="music-control" id="musicList" title="Müzik listesi" aria-label="Müzik listesi">☷</button><label class="volume-inline" for="musicVolume">♬<input id="musicVolume" type="range" min="0" max="1" step="0.01" aria-label="Müzik ses seviyesi"></label></div><div class="quick-actions">
+<button data-action="feed"><span class="action-icon orange">◉</span><span>Yem ver<small>Minik ziyafet</small></span></button>
+<button data-action="water"><span class="action-icon blue">◒</span><span>Su değiştir<small>Taze su</small></span></button>
+<button data-action="oxygen"><span class="action-icon teal">◌</span><span>Havalandır<small>Oksijen</small></span></button>
+<button data-action="play"><span class="action-icon pink">♡</span><span>Oyun oyna<small>Birlikte</small></span></button>
+</div>
+</div>
+<aside class="sidebar">
+<div class="panel fish-panel"><div class="panel-heading"><div><h2>Minik dostlarımız</h2><p>Onların mutluluğu senin ellerinde.</p></div><span class="outline-heart">♡</span></div>
+<div class="fish-card"><div class="fish-thumb prince"><img src="assets/prens.webp" alt=""></div><div class="fish-info"><div class="fish-name"><h3>Küçük Prens</h3><span class="fish-tag gold">Yavru</span></div><div class="fish-desc" id="fish0Desc">Meraklı ve neşeli</div><div class="mini-metric"><span>Tokluk</span><b id="h0">85%</b></div><div class="progress"><i id="hb0"></i></div><div class="mini-metric"><span>Mutluluk</span><b id="m0">90%</b></div><div class="progress happiness"><i id="mb0"></i></div><small id="health0" class="health">♡ Sağlıklı</small></div></div>
+<div class="fish-card"><div class="fish-thumb honey"><img src="assets/bal.webp" alt=""></div><div class="fish-info"><div class="fish-name"><h3>Bal Kız</h3><span class="fish-tag rose">Yavru</span></div><div class="fish-desc" id="fish1Desc">Huzurlu ve sevecen</div><div class="mini-metric"><span>Tokluk</span><b id="h1">85%</b></div><div class="progress"><i id="hb1"></i></div><div class="mini-metric"><span>Mutluluk</span><b id="m1">90%</b></div><div class="progress happiness"><i id="mb1"></i></div><small id="health1" class="health">♡ Sağlıklı</small></div></div>
+</div>
+<div class="panel water-panel"><div class="panel-heading"><div><h2>Su dengesi</h2><p>Dijital akvaryumun durumu</p></div><span class="water-symbol">◒</span></div>
+<div class="water-stat"><span>Su kalitesi</span><strong id="waterVal">96%</strong></div><div class="progress water"><i id="wb"></i></div>
+<div class="water-stat"><span>Oksijen</span><strong id="oxygenVal">94%</strong></div><div class="progress water"><i id="ob"></i></div>
+<div class="water-stat"><span>Sıcaklık</span><strong id="tempVal">20°C</strong></div>
+<div class="water-indicators"><span><i class="live-dot" id="filterDot"></i> <span id="filterState">Filtre açık</span></span><span><i class="live-dot" id="lightDot"></i> <span id="lightState">Gün ışığı</span></span></div>
+<button class="wide-button" id="careLink">Tüm bakım seçenekleri <b>＋</b></button></div>
+</aside>
+</div>
+<section class="section" id="themes"><div class="section-head"><div><h2>Birlikte başka dünyalara</h2><p>İki sevgilinin dünyasını istediğin gibi değiştir.</p></div><span class="theme-mark">✧</span></div>
+<div class="theme-grid">
+<button class="theme-card active" data-theme="emerald"><span class="theme-img emerald"></span><span class="theme-text"><strong>Zümrüt bahçesi</strong><small>Doğanın huzuru</small></span><span class="theme-check">✓</span></button>
+<button class="theme-card" data-theme="rose"><span class="theme-img rose"></span><span class="theme-text"><strong>Pembe rüya</strong><small>Gül pembesi aşk</small></span><span class="theme-check">✓</span></button>
+<button class="theme-card" data-theme="moon"><span class="theme-img moon"></span><span class="theme-text"><strong>Ay ışığı</strong><small>Yıldızlı bir gece</small></span><span class="theme-check">✓</span></button>
+<button class="theme-card" data-theme="sunset"><span class="theme-img sunset"></span><span class="theme-text"><strong>Altın saat</strong><small>Güneşin son öpücüğü</small></span><span class="theme-check">✓</span></button>
+</div></section>
+<section class="section" id="care"><div class="section-head"><div><h2>Sevgiyle bakım</h2><p>Minik dostlarımızın günlük ihtiyaçlarını karşıla.</p></div><span class="theme-mark">♡</span></div><div class="care-grid" id="careGrid"></div>
+<div class="care-details">
+<div class="panel"><h3>Su testi ve sıcaklık</h3><p class="muted">Sanal değerleri kontrol et ve dengeyi koru.</p><div class="test-result" id="testResult"><span>Henüz su testi yapılmadı.</span></div><button class="primary" data-action="test">Su testi yap</button><label class="temperature" for="temperature">Sıcaklık <b id="tempLabel">20°C</b></label><input type="range" id="temperature" min="16" max="25" step="1"><small class="muted">Sanal sıcaklık ayarı</small></div>
+<div class="panel"><h3>Günlük bakım kayıtları</h3><p class="muted">Her minik özen burada hatıra kalır.</p><div id="careLog" class="log-list"></div></div>
+</div></section>
+</section>
+<section id="memories" class="page secondary-page"><div class="heading"><div><div class="eyebrow">♡ İKİMİZİN HİKÂYESİ</div><h1>Minik <em>anılarımız.</em></h1><p>Birlikte geçen her an, saklanmaya değer.</p></div></div><div class="memory-hero panel"><div class="memory-art"><img src="assets/prens.webp" alt=""><span>♡</span><img src="assets/bal.webp" alt=""></div><h2>Bir fanusta iki kalp.</h2><p>Birbirine yol bulan iki minik balık gibi, her gün yeniden seni seçiyorum.</p><div class="memory-counts"><div><strong id="memoryDays">1</strong><small>Birlikte gün</small></div><div><strong id="memoryLove">0</strong><small>Sevgi anı</small></div><div><strong id="memoryCare">0</strong><small>Bakım anı</small></div></div></div><div class="panel note-panel"><h2>Balıklarımıza bir not bırak</h2><p class="muted">Dilediğin zaman geri dönüp okuyabileceğin küçük bir anı.</p><textarea id="noteInput" placeholder="Bugün seni düşündüm ve..." maxlength="600"></textarea><button class="primary" id="saveNote">Anıyı sakla ♡</button><div class="notes" id="notes"></div></div></section>
+<footer>Sevgiyle büyüyen bir dünya. <span>♡</span> Sadece senin için.<small>İlerleme bu tarayıcıda saklanır.</small></footer>
+</main>
+<div id="modal" class="modal" hidden><div class="modal-card"><button class="modal-close" id="closeModal" aria-label="Kapat">×</button><h2 id="modalTitle">Yem ver</h2><p id="modalText"></p><div id="modalOptions" class="modal-options"></div><button class="primary" id="modalConfirm">Onayla</button></div></div>
+<div id="musicModal" class="modal" hidden><div class="modal-card music-modal"><button class="modal-close" id="musicClose" aria-label="Kapat">×</button><div class="eyebrow">♪ İKİ KALP · CANLI MÜZİK</div><h2>Akvaryum melodileri</h2><p>Yayınlanan şarkılar otomatik olarak yenilenir. Dinlemek için bir kez oynat düğmesine dokun.</p><div id="musicTracks"></div><label class="local-music-label">Kendi cihazında bir parça dinle<input type="file" id="localMusic" accept="audio/*,.mp3,.m4a,.ogg,.wav"></label><p class="small-music" id="musicError" role="status"></p><a class="music-admin" href="https://prens-bal-kiz-muzik.mehmetzulfudeniz.chatgpt.site/yonet" target="_blank" rel="noopener">Canlı müzik yönetimi</a></div></div><audio id="aquariumAudio" preload="none" crossorigin="anonymous"></audio><script src="app.js"></script><script src="music.js"></script>
+</body></html>
