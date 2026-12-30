@@ -33,9 +33,13 @@ function romanticOccasion(now=new Date()){
  else if(day===13&&months>0){title=months+'. ayımız';message='Birlikte nice güzel 13’lere.';symbol='♥'}
  return title?{key,title,message,symbol,tone}:null;
 }
-function updateOccasionButton(){
- const event=romanticOccasion(),btn=$('occasionBtn');if(!btn)return;btn.hidden=!event;if(event)btn.querySelector('span').textContent=event.title+' · Sürpriz';
+function occasionChoices(){
+ const custom=window.aquariumCalendar?.todayEvents()||[],builtin=romanticOccasion();return [...custom,...(builtin?[builtin]:[])];
 }
+function updateOccasionButton(){
+ const events=occasionChoices(),btn=$('occasionBtn');if(!btn)return;btn.hidden=!events.length;if(events.length){const label=events.length===1?events[0].title+' · Sürpriz':events.length+' özel gün sürprizi';btn.querySelector('span').textContent=label;btn.title=label}else btn.title='';
+}
+window.aquariumRefreshOccasionButton=updateOccasionButton;
 
 function render(){
  const days=daysTogether();
@@ -122,8 +126,9 @@ const nightDanceLabels={hug:'Ay ışığında sarılmak için buluşuyorlar.',ce
 let sociableSince=0,socialMode='kiss',socialStart=0,socialEnd=0,leader=1,nearLast=false,lastAutoHeart=-Infinity,nearSince=0,orbitPhase=0,heartPhase=0,danceDirection=1,orbitEntry=[],kissLeft=1,kissShown=false,kissGap=0,curveEntry=2200,curveDuration=12000,lastTrailAt=0,heartComplete=false;
 const danceTrails=[[],[]];
 let gift=null,giftGiver=0,sleepPair=null,hugPair=null,celebration=null,meal=null,specialCaption='';
-let occasionReadyAt=0,lastOccasionCheck=-Infinity,celebratedKey='',suspendedAt=0;
-try{celebratedKey=localStorage.getItem('bal-prens-occasion-v1')||''}catch{}
+let occasionReadyAt=0,lastOccasionCheck=-Infinity,occasionCooldownUntil=0,suspendedAt=0;
+let celebratedKeys=new Set();
+try{const old=localStorage.getItem('bal-prens-occasion-v1');if(old)celebratedKeys.add(old);const saved=JSON.parse(localStorage.getItem('bal-prens-occasion-v2')||'[]');if(Array.isArray(saved))for(const key of saved.slice(-200))if(typeof key==='string')celebratedKeys.add(key)}catch{}
 const fishName=i=>i===1?'Bal Kız':'Küçük Prens';
 const pixelDistance=(a,b)=>Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
 function activityCaption(c){specialCaption=c;const el=$('fishMood');if(el.textContent!==c)el.textContent=c}
@@ -160,28 +165,37 @@ function updateHug(t){
 }
 function revealOccasion(t){
  const event=celebration;if(!event||event.revealed)return;
- event.revealed=true;celebratedKey=event.key;try{localStorage.setItem('bal-prens-occasion-v1',event.key)}catch{}
- const el=$('occasionMagic');if(el){el.dataset.tone=event.tone;$('occasionTitle').textContent=event.title;$('occasionMessage').textContent=event.message;$('occasionSymbol').textContent=event.symbol;el.hidden=false}
- activityCaption(event.title+' — İki kalp, bir dünya. ♡');socialEnd=t+7400;
+ event.revealed=true;if(!event.preview){celebratedKeys.add(event.key);try{localStorage.setItem('bal-prens-occasion-v2',JSON.stringify([...celebratedKeys].slice(-200)))}catch{}}
+ occasionCooldownUntil=t+24000;
+ const el=$('occasionMagic');if(el){el.dataset.tone=event.tone;el.dataset.gift=event.gift||'heart';$('occasionTitle').textContent=event.title;$('occasionMessage').textContent=event.message;$('occasionSymbol').textContent=event.symbol;el.hidden=false}
+ activityCaption(event.title+' — '+(event.preview?'Romantik animasyon önizlemesi.':'İki kalp, bir dünya. ♡'));socialEnd=t+7400;if(event.custom&&!event.preview)window.aquariumCalendar?.onReveal(event);
  hearts(30,40,12,'celebration');hearts(70,40,12,'celebration');
 }
 function maybeOccasion(t){
  if(t-lastOccasionCheck<850)return;lastOccasionCheck=t;
- const event=romanticOccasion();if(!event||event.key===celebratedKey){occasionReadyAt=0;return}
+ const event=occasionChoices().find(x=>!celebratedKeys.has(x.key));if(!event){occasionReadyAt=0;return}
  if(!occasionReadyAt)occasionReadyAt=t+2700;
- if(t>=occasionReadyAt&&!mode&&socialMode!=='celebrate'){occasionReadyAt=0;startSocial(t,'celebrate',event)}
+ if(t>=occasionReadyAt&&t>=occasionCooldownUntil&&!mode&&socialMode!=='celebrate'){occasionReadyAt=0;startSocial(t,'celebrate',event)}
 }
-function replayOccasion(){
- const event=romanticOccasion();if(!event)return;
+function playOccasion(event){
+ if(!event||document.body.classList.contains('locked'))return;
+ tab('home');history.replaceState(null,'','#home');const t=performance.now();resumeClock(t);
+ aquarium.scrollIntoView({behavior:reduceMotion?'instant':'smooth',block:'center'});
  if(mode==='feed'){toast('Önce minikler birlikte yemeklerini bitirsin. ♡');return}
- mode='';specialUntil=0;startSocial(performance.now(),'celebrate',event);
+ mode='';specialUntil=0;occasionCooldownUntil=t+22000;startSocial(t,'celebrate',event);
+}
+window.aquariumPlayOccasion=playOccasion;
+window.aquariumClearOccasion=()=>{hidePairEffects();$('occasionTitle').textContent='';$('occasionMessage').textContent='';occasionReadyAt=0;occasionCooldownUntil=0;if(mode!=='feed'){socialMode='kiss';sociableSince=0;socialEnd=0;}updateOccasionButton()};
+function replayOccasion(){
+ const choices=occasionChoices();if(!choices.length)return;if(choices.length===1){playOccasion(choices[0]);return}
+ previousFocus=document.activeElement;dialog('Bugünün özel günleri','Bir sürpriz seç.',choices.map((e,i)=>[String(i),e.title]),i=>playOccasion(choices[Number(i)]));
 }
 
 function startGift(t){
- giftGiver=1-giftGiver;const giver=giftGiver,receiver=1-giver,side=fishPos[giver].x<fishPos[receiver].x?-1:1;
+ giftGiver=celebration?.author?celebration.author==='bal'?1:0:1-giftGiver;const giver=giftGiver,receiver=1-giver,side=fishPos[giver].x<fishPos[receiver].x?-1:1;
  const source={x:side<0?21:79,y:59},mid=50+(-side)*4,offset=(getKissDistance()+15)/stageSize.w*50;
  gift={giver,receiver,side,source,stage:'find',created:t,revealAt:0,goalGiver:{x:mid+side*offset,y:47},goalReceiver:{x:mid-side*offset,y:47.3},color:giver===1?'rose':'gold'};
- if($('loveGift')){$('loveGift').hidden=false;$('loveGift').dataset.color=celebration?celebration.tone:gift.color;$('loveGift').dataset.phase='find';$('giftSymbol').textContent=celebration?.symbol||(giver===1?'♥':'✦');positionEffect($('loveGift'),source.x,source.y)}
+ if($('loveGift')){$('loveGift').hidden=false;$('loveGift').dataset.color=celebration?celebration.tone:gift.color;$('loveGift').dataset.phase='find';$('loveGift').dataset.gift=celebration?.gift||'heart';$('giftSymbol').textContent=celebration?.symbol||(giver===1?'♥':'✦');positionEffect($('loveGift'),source.x,source.y)}
  activityCaption(celebration?fishName(giver)+' bugün için özel bir hediye hazırlıyor…':fishName(giver)+' küçük bir sürpriz arıyor…')
 }
 function giftGoals(){
@@ -251,7 +265,7 @@ function getKissDistance(){
  const width=i=>$('fish'+i)?.offsetWidth||Math.min(stageSize.w<530?stageSize.w*.42:stageSize.w*.24,225);
  return width(0)*fishPos[0].depth*.414+width(1)*fishPos[1].depth*.451+2;
 }
-function nextSocial(){return socialMode==='celebrate'?'hug':socialOrder[(socialOrder.indexOf(socialMode)+1)%socialOrder.length]}
+function nextSocial(){return socialMode==='celebrate'?(celebration?.animation&&socialOrder.includes(celebration.animation)?celebration.animation:'hug'):socialOrder[(socialOrder.indexOf(socialMode)+1)%socialOrder.length]}
 function startSocial(t,which='kiss',occasion=null){
  hidePairEffects();socialMode=which==='celebrate'&&occasion?'celebrate':socialOrder.includes(which)?which:'kiss';if(socialMode==='celebrate')celebration={...occasion,revealed:false};socialStart=t;sociableSince=t||1;nearLast=false;nearSince=0;kissShown=false;heartComplete=false;
  const night=isRomanticNight(),factor=night?1.17:1;
@@ -279,7 +293,7 @@ function curveGoals(t){
 }
 function socialGoals(t){
  if(!sociableSince)startSocial(t);
- if(t>=socialEnd)startSocial(t,nextSocial());
+ if(t>=socialEnd){if(socialMode==='celebrate')occasionCooldownUntil=Math.max(occasionCooldownUntil,t+18000);startSocial(t,nextSocial());}
  if(socialMode==='orbit'||socialMode==='heart')return curveGoals(t);
  if((socialMode==='surprise'||socialMode==='celebrate')&&gift)return giftGoals();
  if(socialMode==='hug'&&hugPair)return hugGoals(t);
@@ -439,7 +453,7 @@ function updateMeal(t){
 }
 function resumeClock(t){
  if(!suspendedAt)return;const dt=Math.max(0,t-suspendedAt);suspendedAt=0;
- if(sociableSince){socialStart+=dt;socialEnd+=dt}
+ if(sociableSince){socialStart+=dt;socialEnd+=dt}if(occasionCooldownUntil)occasionCooldownUntil+=dt;
  if(specialUntil)specialUntil+=dt;
  if(gift){gift.created+=dt;if(gift.revealAt)gift.revealAt+=dt}
  if(sleepPair?.at)sleepPair.at+=dt;if(hugPair?.at)hugPair.at+=dt;
@@ -574,7 +588,7 @@ $('loveBtn').addEventListener('click',()=>showLove());$('nightBtn').addEventList
 aquarium.addEventListener('click',e=>{if(e.target.closest('button,.fish,.stage-header,.stage-bottom'))return;if(mode==='feed')return;hidePairEffects();let r=aquarium.getBoundingClientRect();target={x:clamp((e.clientX-r.left)/r.width*100,20,80),y:clamp((e.clientY-r.top)/r.height*100,30,66)};mode='touch';activeFish=[0,1];specialUntil=performance.now()+3500;hearts(target.x,target.y,2)});
 $('temperature').addEventListener('input',e=>{state.temp=Number(e.target.value);$('tempLabel').textContent=state.temp+'°C';$('stageTemp').textContent=state.temp+'°C';$('tempVal').textContent=state.temp+'°C'});$('temperature').addEventListener('change',()=>record('Sıcaklık '+state.temp+'°C olarak ayarlandı.','☼'));
 document.querySelectorAll('.theme-card').forEach(b=>b.addEventListener('click',()=>{state.theme=b.dataset.theme;persist();render();toast(themes[state.theme]+' teması açıldı.');aquarium.scrollIntoView({behavior:'smooth',block:'nearest'})}));
-function tab(name){if(!['home','memories'].includes(name))name='home';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===name));document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')});window.scrollTo({top:0,behavior:'smooth'})}
+function tab(name){if(!['home','memories','calendar'].includes(name))name='home';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===name));document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')});window.scrollTo({top:0,behavior:'smooth'})}
 document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab(b.dataset.tab);history.replaceState(null,'','#'+b.dataset.tab)}));document.querySelector('.brand').addEventListener('click',()=>tab('home'));window.addEventListener('hashchange',()=>tab(location.hash.slice(1)));tab(location.hash.slice(1));
 $('careLink').addEventListener('click',()=>$('care').scrollIntoView({behavior:'smooth'}));
 $('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('Tarayıcı tam ekranı desteklemiyor.'));else toast('Tarayıcı tam ekranı desteklemiyor.')});
