@@ -101,6 +101,23 @@ function socialGoals(t){
  const goal={x:clamp(lead.x-direction*trail,18,82),y:clamp(lead.y-4+Math.sin(t*.0013+other)*6,29,70)};
  return [0,1].map(i=>i===leader?lead.goal:goal);
 }
+// Keep both bodies distinct as they meet, overtake or turn. Work in real pixels.
+function keepFishApart(){
+ const a=fishPos[0],b=fishPos[1],w=stageSize.w/100,h=stageSize.h/100;
+ const spacing=Math.max(73,Math.min(145,stageSize.w*.17));
+ for(let pass=0;pass<2;pass++){
+  let dx=(a.x-b.x)*w,dy=(a.y-b.y)*h,d=Math.hypot(dx,dy);
+  if(d>=spacing)break;
+  if(d<.01){dx=1;dy=0;d=1}
+  const nx=dx/d,ny=dy/d,shift=(spacing-d)*.52;
+  a.x=clamp(a.x+nx*shift/w,18,82);a.y=clamp(a.y+ny*shift/h,26,73);
+  b.x=clamp(b.x-nx*shift/w,18,82);b.y=clamp(b.y-ny*shift/h,26,73);
+  const approach=((a.vx-b.vx)*w*nx+(a.vy-b.vy)*h*ny);
+  if(approach<0){const correction=-approach*.47;
+    a.vx+=nx*correction/w;a.vy+=ny*correction/h;b.vx-=nx*correction/w;b.vy-=ny*correction/h;
+  }
+ }
+}
 function nearbyLove(t){
  if(!state.light||socialMode==='follow'&&mode==='feed')return;
  const a=fishPos[0],b=fishPos[1],d=Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
@@ -139,7 +156,7 @@ function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;i
   f.phase+=elapsed*(4.4+Math.hypot(f.vx,f.vy)*.76);
  });
  if(t>=nextBubble&&state.air&&!reduceMotion){nextBubble=t+900+Math.random()*1900;let i=Math.random()<.5?0:1,f=fishPos[i];floating.push({x:(f.x+f.face*5)*stageSize.w/100,y:(f.y-3)*stageSize.h/100,start:t,life:2.8+Math.random()*1.6,size:2+Math.random()*3,phase:Math.random()*6});}
- nearbyLove(t);pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
+ if(!reduceMotion)keepFishApart();nearbyLove(t);pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
 }
 pose();requestAnimationFrame(animate);
 for(let i=0;i<22;i++){let b=document.createElement('span');b.className='bubble';b.style.setProperty('--x',(5+Math.random()*90)+'%');b.style.setProperty('--sz',(3+Math.random()*11)+'px');b.style.setProperty('--dur',(5+Math.random()*9)+'s');b.style.setProperty('--delay',(-Math.random()*14)+'s');b.style.setProperty('--drift',((Math.random()-.5)*55)+'px');$('bubbles').append(b)}
