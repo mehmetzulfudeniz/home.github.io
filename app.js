@@ -34,7 +34,7 @@ function render(){
  document.querySelector('[data-action="filterToggle"]').textContent=state.filter?'Filtreyi kapat':'Filtreyi aç';document.querySelector('[data-action="airToggle"]').textContent=state.air?'Hava motorunu kapat':'Hava motorunu aç';document.querySelector('[data-action="night"]').textContent=state.light?'Gece moduna geç':'Gün ışığını aç';
  const log=$('careLog');log.replaceChildren();if(!state.logs.length){let p=document.createElement('p');p.className='empty';p.textContent='İlk bakım anımızı bekliyoruz. ♡';log.append(p)}else state.logs.slice(0,12).forEach(l=>{let row=document.createElement('div');row.className='log-entry';let ico=document.createElement('i');ico.textContent=l.icon;let label=document.createElement('span');label.textContent=l.label;let time=document.createElement('time');time.textContent=new Date(l.date).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});row.append(ico,label,time);log.append(row)});
  if(state.test){let r=$('testResult');r.replaceChildren();for(let [name,value] of Object.entries(state.test)){let div=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');small.textContent=name;strong.textContent=value;div.append(small,strong);r.append(div)}}
- renderNotes();
+
 }
 const care=[
  ['◉','orange','Beslenme','Küçük porsiyonları seç, iki balığı ayrı ayrı ya da birlikte besle.','feed','Yem ver'],
@@ -54,8 +54,8 @@ $('careGrid').innerHTML=care.map(([ic,c,n,d,a,l])=>'<article class="care-card"><
 
 // Continuous steering plus a deformable sprite: fish body and tail do not move as a rigid photograph.
 let fishPos=[
- {x:29,y:43,vx:7.2,vy:0,face:1,flip:1,angle:0,depth:1,phase:0,goal:{x:66,y:43},wander:0},
- {x:72,y:59,vx:-6.4,vy:0,face:-1,flip:-1,angle:0,depth:.94,phase:2.6,goal:{x:34,y:62},wander:2.2}
+ {x:72,y:51,vx:-6.4,vy:0,face:-1,flip:-1,angle:0,depth:.99,phase:0,goal:{x:57,y:48},wander:0},
+ {x:29,y:45,vx:6.4,vy:0,face:1,flip:1,angle:0,depth:.94,phase:2.6,goal:{x:43,y:46},wander:2.2}
 ];
 let specialUntil=0,mode='',target={x:50,y:46},activeFish=[0,1],lastFrame=performance.now(),lastDraw=0,lastGoal=performance.now(),goalInterval=4500,stageSize={w:900,h:500};
 const stageCan=$('waterFx'),stageCtx=stageCan.getContext('2d'),ripples=[],floating=[];
@@ -84,36 +84,62 @@ function drawWater(t){if(!stageCtx||reduceMotion)return;const {w,h}=stageSize;st
  for(let j=floating.length-1;j>=0;j--){const f=floating[j],dt=(t-f.start)/1000;if(dt>f.life){floating.splice(j,1);continue}const x=f.x+Math.sin(dt*2+f.phase)*7,y=f.y-dt*15,size=f.size*(1+dt*.12);stageCtx.strokeStyle='rgba(222,253,252,'+(.42*(1-dt/f.life))+')';stageCtx.lineWidth=.8;stageCtx.beginPath();stageCtx.arc(x,y,size,0,Math.PI*2);stageCtx.stroke();}
 }
 let nextBubble=performance.now()+1500;
-function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden){requestAnimationFrame(animate);return}let active=t<specialUntil;
- if(!active&&mode){mode='';fishPos.forEach(chooseGoal);lastGoal=t;}
- if(!active&&t-lastGoal>goalInterval){fishPos.forEach(chooseGoal);lastGoal=t;goalInterval=3800+Math.random()*3500}
- let cx=(fishPos[0].x+fishPos[1].x)/2,cy=(fishPos[0].y+fishPos[1].y)/2;
+let sociableSince=0,socialMode='meet',socialEnd=0,leader=1,nearLast=false,lastAutoHeart=-Infinity,nearSince=0;
+function startSocial(t){socialMode='meet';socialEnd=t+7500;sociableSince=t;nearLast=false;nearSince=0;}
+function socialGoals(t){
+ if(!sociableSince)startSocial(t);
+ if(t>=socialEnd){if(socialMode==='meet'){socialMode='follow';socialEnd=t+14000+Math.random()*4000;leader=1-leader;chooseGoal(fishPos[leader],leader);lastGoal=t;}else{socialMode='meet';socialEnd=t+7500;}}
+ if(socialMode==='meet'){
+  const threshold=Math.min(235,Math.max(105,stageSize.w*.25)),offset=threshold*.78/stageSize.w*50,phase=t*.0008;
+  const midpoint=clamp((fishPos[0].x+fishPos[1].x)/2,37,63),centerY=47+Math.sin(phase)*6;
+  const left=fishPos[1].x<fishPos[0].x?1:0;
+  return [0,1].map(i=>({x:midpoint+(i===left?-offset:offset),y:centerY+(i===left?-3:3)}));
+ }
+ const lead=fishPos[leader],other=1-leader;
+ if(t-lastGoal>5500||Math.hypot(lead.x-lead.goal.x,lead.y-lead.goal.y)<6){chooseGoal(lead,leader);lastGoal=t;}
+ const trail=clamp(155/stageSize.w*100,13,27),direction=Math.abs(lead.vx)>.8?Math.sign(lead.vx):lead.face;
+ const goal={x:clamp(lead.x-direction*trail,18,82),y:clamp(lead.y-4+Math.sin(t*.0013+other)*6,29,70)};
+ return [0,1].map(i=>i===leader?lead.goal:goal);
+}
+function nearbyLove(t){
+ if(!state.light||socialMode==='follow'&&mode==='feed')return;
+ const a=fishPos[0],b=fishPos[1],d=Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
+ const threshold=Math.min(235,Math.max(105,stageSize.w*.25));
+ const close=d<=threshold;
+ if(close&&!nearLast)nearSince=t;
+ if(close&&t-lastAutoHeart>7500&&(!nearLast||t-nearSince>650)){
+  lastAutoHeart=t;hearts((a.x+b.x)/2,(a.y+b.y)/2-5,6);
+  [0,1].forEach(i=>{const el=$('fish'+i);el.classList.add('fish-loved');setTimeout(()=>el.classList.remove('fish-loved'),1400)});
+ }
+ nearLast=close;if(!close)nearSince=0;
+}
+function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden||document.body.classList.contains('locked')||!$('home').classList.contains('active')){requestAnimationFrame(animate);return}let active=t<specialUntil;
+ if(!active&&mode){mode='';startSocial(t);}
+ const pairGoals=!active&&state.light?socialGoals(t):null;
  fishPos.forEach((f,i)=>{
-  const o=fishPos[1-i];let goal={...f.goal};if(active&&activeFish.includes(i)){
+  const o=fishPos[1-i];let goal=pairGoals?pairGoals[i]:{...f.goal};if(active&&activeFish.includes(i)){
    if(mode==='love'||mode==='play'){goal={x:50+(i===0?-11:11),y:45+(i===0?-2:5)};if(mode==='play'){goal.x+=Math.sin(t*.0017+i*1.1)*8;goal.y+=Math.cos(t*.0018+i)*6}}
    else if(mode==='feed')goal={x:clamp(target.x+(i===0?-6:6),19,81),y:target.y+i*4};else goal={x:clamp(target.x+(i===0?-7:7),19,81),y:clamp(target.y+(i===0?-3:4),28,68)};
   }else if(!state.light){goal={x:i===0?35:64,y:63+i*5}}
   const dx=goal.x-f.x,dy=goal.y-f.y;const dist=Math.hypot(dx,dy);
-  let speed=state.light?(active?12.8:7.2):2.6;if(state.fish[i].h<45)speed*=.76;
-  speed*=.65+.35*Math.sin(t*.002+f.wander)**2;
-  const slowdown=Math.min(1,dist/10);let vx=dx/Math.max(1,dist)*speed*slowdown,vy=dy/Math.max(1,dist)*speed*.80*slowdown;
+  let speed=state.light?(active?15.2:pairGoals&&socialMode==='follow'&&i!==leader?12.4:pairGoals&&socialMode==='meet'?10.6:8.1):2.6;if(state.fish[i].h<45)speed*=.76;
+  speed*=.68+.32*Math.sin(t*.0017+f.wander)**2;
+  const slowdown=Math.min(1,dist/7.2);let vx=dx/Math.max(1,dist)*speed*slowdown,vy=dy/Math.max(1,dist)*speed*.80*slowdown;
   // Separation is measured in the actual viewport; both fish retain space even in narrow screens.
   let ax=(f.x-o.x)*stageSize.w/100,ay=(f.y-o.y)*stageSize.h/100,d=Math.hypot(ax,ay);
-  let minD=Math.max(70,Math.min(stageSize.w*.19,135));if(d<minD&&d>1){let k=(1-d/minD)*7;vx+=ax/d*k;vy+=ay/d*k*.85}
-  // Mild schooling pull encourages the pair to remain visually near each other, not overlap.
-  if(!active&&d>stageSize.w*.58){vx+=(cx-f.x)*.035;vy+=(cy-f.y)*.035}
+  let minD=Math.max(75,Math.min(stageSize.w*.17,144));if(d<minD&&d>1){let k=(1-d/minD)*10.5;vx+=ax/d*k;vy+=ay/d*k*.85}
   if(!reduceMotion){vy+=Math.sin(t*.0015+f.wander)*.75;vx+=Math.cos(t*.0012+f.wander)*.25;}
-  const response=1-Math.exp(-elapsed*2.7);f.vx+=(vx-f.vx)*response;f.vy+=(vy-f.vy)*response;
+  const response=1-Math.exp(-elapsed*2.25);f.vx+=(vx-f.vx)*response;f.vy+=(vy-f.vy)*response;
   if(!reduceMotion){f.x+=f.vx*elapsed;f.y+=f.vy*elapsed}
   f.x=clamp(f.x,18,82);f.y=clamp(f.y,26,73);if(f.x<=18&&f.vx<0||f.x>=82&&f.vx>0)f.vx*=.3;
   if(Math.abs(f.vx)>1.25)f.face=f.vx>0?1:-1;
   f.flip+=(f.face-f.flip)*(1-Math.exp(-elapsed*6.4));if(Math.abs(f.flip)<.075)f.flip=.075*Math.sign(f.face);
   const desiredPitch=clamp(Math.atan2(f.vy*stageSize.h,Math.max(.8,Math.abs(f.vx))*stageSize.w)*180/Math.PI,-15,15)*(f.face>0?1:-1);f.angle+=(desiredPitch-f.angle)*(1-Math.exp(-elapsed*3));
   f.depth+=(.87+(f.y-27)/145-f.depth)*.025;
-  f.phase+=elapsed*(6.1+Math.hypot(f.vx,f.vy)*.59);
+  f.phase+=elapsed*(4.4+Math.hypot(f.vx,f.vy)*.76);
  });
  if(t>=nextBubble&&state.air&&!reduceMotion){nextBubble=t+900+Math.random()*1900;let i=Math.random()<.5?0:1,f=fishPos[i];floating.push({x:(f.x+f.face*5)*stageSize.w/100,y:(f.y-3)*stageSize.h/100,start:t,life:2.8+Math.random()*1.6,size:2+Math.random()*3,phase:Math.random()*6});}
- pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
+ nearbyLove(t);pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
 }
 pose();requestAnimationFrame(animate);
 for(let i=0;i<22;i++){let b=document.createElement('span');b.className='bubble';b.style.setProperty('--x',(5+Math.random()*90)+'%');b.style.setProperty('--sz',(3+Math.random()*11)+'px');b.style.setProperty('--dur',(5+Math.random()*9)+'s');b.style.setProperty('--delay',(-Math.random()*14)+'s');b.style.setProperty('--drift',((Math.random()-.5)*55)+'px');$('bubbles').append(b)}
@@ -155,7 +181,7 @@ let confirmAction=null;function dialog(title,desc,options,onConfirm){$('modalTit
 let previousFocus=null;function closeDialog(){ $('modal').hidden=true;confirmAction=null;if(previousFocus)previousFocus.focus() }
 $('closeModal').addEventListener('click',closeDialog);$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeDialog()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)closeDialog()});$('modalConfirm').addEventListener('click',()=>{let value=$('modalOptions').querySelector('input:checked')?.value;let fn=confirmAction;closeDialog();if(fn)fn(value)});
 function action(a){previousFocus=document.activeElement;switch(a){
- case'feed':dialog('Minik ziyafet','Az miktarda, keyifle. Hangi dostumuzu besleyelim?',[['both','İkisine birden'],['0','Küçük Prens'],['1','Bal Kız']],feed);break;
+ case'feed':dialog('Minik ziyafet','Az miktarda, keyifle. Hangi dostumuzu besleyelim?',[['both','İkisine birden'],['1','Bal Kız'],['0','Küçük Prens']],feed);break;
  case'water':dialog('Suyu tazeleyelim','Kısmi su değişimiyle sanal akvaryumun kalitesini iyileştir.',[['15','%15 kısmi değişim'],['25','%25 kısmi değişim']],water);break;
  case'oxygen':state.oxygen=clamp(state.oxygen+14);state.air=true;record('Su havalandırıldı.','◌');toast('Bolca taze oksijen!');break;
  case'filterToggle':state.filter=!state.filter;record('Filtre '+(state.filter?'açıldı.':'kapatıldı.'),'✧');toast(state.filter?'Filtre çalışıyor.':'Filtre kapalı; su kalitesi düşebilir.');break;
@@ -184,7 +210,8 @@ function tab(name){if(!['home','memories'].includes(name))name='home';document.q
 document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab(b.dataset.tab);history.replaceState(null,'','#'+b.dataset.tab)}));document.querySelector('.brand').addEventListener('click',()=>tab('home'));window.addEventListener('hashchange',()=>tab(location.hash.slice(1)));tab(location.hash.slice(1));
 $('careLink').addEventListener('click',()=>$('care').scrollIntoView({behavior:'smooth'}));
 $('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('Tarayıcı tam ekranı desteklemiyor.'));else toast('Tarayıcı tam ekranı desteklemiyor.')});
-function renderNotes(){let notes=$('notes');notes.replaceChildren();if(!state.notes.length){let p=document.createElement('p');p.className='empty';p.textContent='Burada henüz anı yok. İlkini birlikte oluşturun.';notes.append(p)}state.notes.forEach(n=>{let card=document.createElement('article');card.className='note';let del=document.createElement('button');del.textContent='Sil';del.setAttribute('aria-label','Anıyı sil');del.onclick=()=>{if(confirm('Bu anıyı silmek istediğine emin misin?')){state.notes=state.notes.filter(x=>x.id!==n.id);persist();renderNotes()}};let t=document.createElement('small');t.textContent=new Date(n.date).toLocaleString('tr-TR');let p=document.createElement('p');p.textContent=n.text;card.append(del,t,p);notes.append(card)})}
-$('saveNote').addEventListener('click',()=>{const text=$('noteInput').value.trim();if(!text){$('noteInput').focus();return}state.notes.unshift({id:String(Date.now())+Math.random(),date:Date.now(),text});$('noteInput').value='';persist();renderNotes()});
+// Older browser-local notes stay on this device until explicitly reshared.
+window.aquariumLocalNotes=()=>Array.isArray(state.notes)?state.notes.slice():[];
+window.removeAquariumLocalNote=id=>{state.notes=state.notes.filter(n=>n.id!==id);persist();};
 setInterval(()=>{let hrs=Math.min(1,Math.max(1/120,(Date.now()-state.updated)/3600000));state.fish.forEach(f=>{f.h=clamp(f.h-hrs*2.1,20);f.m=clamp(f.m-hrs*.9,35)});state.quality=clamp(state.quality-hrs*(state.filter?1.1:3.3),35);state.oxygen=clamp(state.oxygen+hrs*(state.air?.3:-4),35);persist();render()},30000);
 window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});render();
