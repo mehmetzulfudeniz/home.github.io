@@ -23,7 +23,7 @@ $('gateForm').addEventListener('submit',async e=>{
  catch(err){window.aquariumMusic?.cancel();gateStatus(err.message==='Failed to fetch'?'Bağlantı kurulamadı. İnternetini kontrol et.':err.message);$('gatePassword').select()}
  finally{loginBusy=false;$('gateEnter').disabled=false}
 });
-$('lockSite').onclick=()=>displayGate('Tekrar görüşmek üzere. ♡');
+$('lockSite').onclick=()=>{displayGate('Dünyamız kilitlendi. Yeniden görüşmek için şifreni gir. ♡');window.scrollTo({top:0,behavior:'instant'});};
 (async()=>{const previous=stored();if(previous?.token&&previous.expires>Date.now()){gateStatus('Oturumun kontrol ediliyor…');$('gateEnter').disabled=true;setSession(previous);try{await request('/session');unlock()}catch{displayGate('Yeniden giriş yap.')}finally{$('gateEnter').disabled=false}}})();
 function clearPhoto(){++previewJob;photoData='';$('notePhoto').value='';$('photoPreviewImg').removeAttribute('src');$('photoPreview').hidden=true}
 $('removePhoto').onclick=clearPhoto;
