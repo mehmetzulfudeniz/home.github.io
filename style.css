@@ -159,3 +159,47 @@ body.locked>.topbar,body.locked>main,body.locked>.modal{display:none!important}
 @media(max-width:380px){.stage-actions{gap:4px}.dance-button,.love-button{padding:9px 8px}.love-button>span{font-size:0}.love-button>span::after{content:"Sevgi";font-size:12px}.stage-bottom>span{max-width:50%}}
 @media(prefers-reduced-motion:reduce){.night-star,.night-heart,.shooting-star,.moon-shimmer,.night-aurora{animation:none!important}.night-star{opacity:.44}.night-heart{opacity:.13}.shooting-star{display:none}.romance-night-layer{transition:none}}
 .romance-night-layer .night-star,.romance-night-layer .night-heart{animation-play-state:paused}
+
+/* 2.4 — quiet companionship, sharing a meal, and small magical gifts. */
+.gate-fish img{transform:scaleX(-1);animation:gateFishInward 3.5s ease-in-out infinite alternate}
+.gate-fish img:first-of-type{animation-delay:-1.4s}
+@keyframes gateFishInward{from{transform:translateY(0) rotate(-1deg) scaleX(-1)}to{transform:translateY(-8px) rotate(2deg) scaleX(-1)}}
+.memory-art img{transform:scaleX(-1);filter:drop-shadow(0 8px 11px #03151f35)}
+.memory-art span{animation:memoryHeartBreath 3.3s ease-in-out infinite;transform-origin:center}
+@keyframes memoryHeartBreath{0%,100%{transform:scale(.94);text-shadow:0 0 16px #eeb8cf55}50%{transform:scale(1.08);text-shadow:0 0 29px #ffb6deaa}}
+.love-gift[hidden],.sleep-dream[hidden]{display:none!important}
+.love-gift,.sleep-dream{position:absolute;z-index:9;pointer-events:none;transform:translate(-50%,-50%);display:grid;place-items:center;isolation:isolate}
+.love-gift{--gift-color:#ffc3e3;--gift-glow:#fba8d3;width:40px;height:40px;filter:drop-shadow(0 0 8px var(--gift-glow));}
+.love-gift[data-color="gold"]{--gift-color:#fff0b1;--gift-glow:#e8c77c}
+.love-gift>span{font-family:Georgia,serif;font-size:28px;color:var(--gift-color);text-shadow:0 0 7px white,0 0 17px var(--gift-glow);position:absolute;line-height:1;animation:giftBreathe 1.5s ease-in-out infinite alternate}
+.gift-orbit{position:absolute;width:43px;height:43px;border-radius:50%;border:1px solid var(--gift-color);opacity:.73;box-shadow:0 0 10px var(--gift-glow),inset 0 0 5px var(--gift-glow);animation:giftOrbit 3.2s linear infinite}
+.gift-orbit-two{width:55px;height:24px;transform:rotate(28deg);border-style:dashed;opacity:.4;animation:giftOrbitTwo 3.5s linear infinite}
+.gift-spark{position:absolute;font-style:normal;font-size:13px;color:#fff9eb;left:29px;top:-2px;animation:giftBreathe 1.2s ease-in-out infinite alternate}
+.love-gift[data-phase="carry"] .gift-orbit{width:34px;height:34px;opacity:.47}
+.love-gift[data-phase="carry"]>span{font-size:24px}
+.love-gift[data-phase="give"]{animation:giftReveal 2.2s ease-out both}
+@keyframes giftBreathe{from{transform:scale(.8);opacity:.57}to{transform:scale(1.11);opacity:1}}
+@keyframes giftOrbit{to{transform:rotate(360deg) scale(.9)}}
+@keyframes giftOrbitTwo{to{transform:rotate(-332deg) scale(1.05)}}
+@keyframes giftReveal{0%{transform:translate(-50%,-50%) scale(.7);opacity:1}24%{transform:translate(-50%,-65%) scale(1.65);opacity:1}100%{transform:translate(-50%,-105%) scale(.65);opacity:0}}
+.sleep-dream{width:100px;height:90px;z-index:10;opacity:.95}
+.dream-halo{position:absolute;inset:-20px;border-radius:50%;background:radial-gradient(ellipse,#c6b9ff36 0%,#ffc2e532 25%,transparent 67%);filter:blur(6px);animation:dreamGlow 4s ease-in-out infinite alternate}
+.dream-heart{position:absolute;bottom:7px;font-family:Georgia,serif;font-size:32px;color:#f3d9f2;text-shadow:0 0 9px #f0c4ef,0 0 20px #cca8f9;animation:dreamGlow 3.5s ease-in-out infinite alternate}
+.dream-z{font:italic 600 15px Georgia,serif;font-style:italic;color:#ebddff;position:absolute;bottom:33px;left:52px;text-shadow:0 0 9px #bc9cff;opacity:0;animation:dreamZ 3.6s ease-out infinite}
+.z2{left:65px;font-size:21px;animation-delay:-1.2s}.z3{left:77px;font-size:26px;animation-delay:-2.4s}
+.dream-star{position:absolute;left:21px;top:15px;font-size:15px;font-style:normal;color:#fff2c7;text-shadow:0 0 10px #ffcbd7;animation:dreamGlow 2.8s ease-in-out infinite alternate}
+@keyframes dreamGlow{from{opacity:.55;transform:scale(.91)}to{opacity:1;transform:scale(1.08)}}
+@keyframes dreamZ{0%{opacity:0;transform:translate(-4px,10px) scale(.5)}25%{opacity:.95}100%{opacity:0;transform:translate(11px,-44px) scale(1.05)}}
+.fish.fish-resting canvas{filter:drop-shadow(0 4px 9px #10152d65) drop-shadow(0 0 14px #d5b2fb47) brightness(.93)}
+.fish.fish-resting>span{background:#171e36c9;border-color:#b7a8d168}
+.meal-layer{position:absolute;inset:0;z-index:10;pointer-events:none}
+.meal-pellet{position:absolute;transform:translate(-50%,-50%);width:var(--s,6px);height:var(--s,6px);background:radial-gradient(circle at 30% 20%,#ffe1a3,#e6a050 48%,#8b512c 100%);border-radius:55% 45% 51% 49%;box-shadow:0 1px 5px #081b26aa,0 0 4px #ffe4a45c;opacity:.96}
+.fish.fish-waiting>span{border-color:#ffe6aeac;background:#463c35db;color:#fff0d3}
+.fish.fish-eating>span{border-color:#b9ecd897;background:#1f4c42e8;color:#d8ffe8}
+.fish-nibble>span{animation:nibbleLabel .48s ease-out}
+@keyframes nibbleLabel{0%,100%{box-shadow:0 0 5px #bdf6d43a}40%{box-shadow:0 0 14px #bdf6d4ba}}
+.magic-burst.magic-surprise .magic-central-heart{font-size:clamp(48px,8vw,82px);background:linear-gradient(130deg,#fffbd5,#ffd1e6 38%,#f9a7e3 64%,#bdb6ff);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.magic-burst.magic-surprise .magic-halo{width:190px;height:190px;background:radial-gradient(circle,#fff6d49a,#ffc2e66d 27%,#c7a2fc37 50%,transparent 73%)}
+.magic-burst.magic-meal .magic-central-heart{font-size:36px}
+@media(max-width:540px){.love-gift{width:33px;height:33px}.love-gift>span{font-size:22px}.gift-orbit{width:34px;height:34px}.gift-orbit-two{width:43px;height:19px}.gift-spark{left:25px}.sleep-dream{transform:translate(-50%,-50%) scale(.85)}}
+@media(prefers-reduced-motion:reduce){.gate-fish img,.memory-art img{transform:scaleX(-1);animation:none!important}.memory-art span,.gift-orbit,.love-gift span,.gift-spark,.dream-halo,.dream-heart,.dream-z,.dream-star,.fish-nibble>span{animation:none!important}.dream-z{opacity:.8}.love-gift[data-phase="give"]{animation:none!important}}
