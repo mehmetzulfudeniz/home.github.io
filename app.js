@@ -5,14 +5,89 @@ let state=fresh();try{const saved=JSON.parse(localStorage.getItem(key));if(saved
 const themes={emerald:'Zümrüt bahçesi',rose:'Pembe rüya',moon:'Ay ışığı',sunset:'Altın saat'};
 if(!themes[state.theme])state.theme='emerald';
 const aquarium=$('aquarium'), reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function persist(){state.updated=Date.now();try{localStorage.setItem(key,JSON.stringify(state));}catch{}}
-function aging(){let elapsed=Math.min(24,Math.max(0,(Date.now()-state.updated)/3600000));if(elapsed>.002){state.fish.forEach(f=>{f.h=clamp(f.h-elapsed*2.1,20);f.m=clamp(f.m-elapsed*.9,35)});state.quality=clamp(state.quality-elapsed*(state.filter?1.1:3.3),35);state.oxygen=clamp(state.oxygen+elapsed*(state.air?.3:-4),35);}persist()}
-aging();
+function persist(){try{localStorage.setItem(key,JSON.stringify(state));}catch{}}
 let toastTimer;function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2800)}
-function record(label,icon='♡',isCare=true){if(isCare)state.care++;state.logs.unshift({label,icon,date:Date.now()});state.logs=state.logs.slice(0,60);persist();render();}
+// The server, not any individual phone, owns the care state and aging clock.
+let tankReady=false,tankOnline=false,tankBusy=false,tankGeneration=0,tankTimer=0,tankQueue=[],tankSeen=new Set(),tankRevision=-1,tankUpdated=-1,tankLastError=0,tempDraft=null;
+const tankAuth=()=>window.aquariumPrivate?.isUnlocked()===true;
+function syncStatus(kind,text){
+ const el=$('syncStatus');if(!el)return;el.dataset.status=kind;el.querySelector('span').textContent=text;
+}
+function tankSeedPayload(){
+ const {notes,revision,events,receipts,...initial}=state;return initial;
+}
+function scheduleTank(delay=2500){
+ clearTimeout(tankTimer);if(tankAuth())tankTimer=setTimeout(runTankSync,delay);
+}
+function submitTank(type,value=null){
+ if(!tankAuth()||!tankReady||!tankOnline){toast('Ortak akvaryuma bağlanıyoruz. Biraz sonra tekrar dene.');if(tankAuth())runTankSync();return}
+ if(tankQueue.length>=8){toast('Önce işlemler eşitlensin. ♡');return}
+ tankQueue.push({type,value,id:crypto.randomUUID()});
+ syncStatus('busy','İşlem eşitleniyor…');runTankSync();
+}
+function applyTankSnapshot(data){
+ if(!data?.initialized||!Array.isArray(data.state?.fish)||data.state.fish.length!==2)return false;
+ const snap=data.state,rev=Number(snap.revision)||0,updated=Number(snap.updated)||0;
+ if(rev<tankRevision||(rev===tankRevision&&updated<tankUpdated))return true;
+ const notes=state.notes;state={...fresh(),...snap,notes:Array.isArray(notes)?notes:[]};
+ tankRevision=rev;tankUpdated=updated;tankReady=true;persist();render();
+ const events=Array.isArray(data.events)?data.events:[],serverNow=Number(data.serverTime)||Date.now();
+ const activeHome=!document.hidden&&$('home').classList.contains('active')&&!document.body.classList.contains('locked');
+ if(activeHome){resumeClock(performance.now());for(const event of events){
+  if(!event||tankSeen.has(event.id))continue;
+  const age=Math.max(0,serverNow-Number(event.at));const ttl={feed:12000,love:5000,play:6500,night:12000,water:5000,dance:16000,touch:4000}[event.kind]||0;
+  tankSeen.add(event.id);if(age<=ttl&&ttl>0)performTankEvent(event,age);
+ }}
+ if(tankSeen.size>160)tankSeen=new Set([...tankSeen].slice(-100));
+ return true;
+}
+async function tankRequest(method='GET',body){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
+ try{const opts={method,signal:controller.signal};if(body!==undefined){opts.headers={'Content-Type':'application/json'};opts.body=JSON.stringify(body)}
+  return await (await window.aquariumPrivate.request('/aquarium',opts)).json();
+ }finally{clearTimeout(timer)}
+}
+async function runTankSync(){
+ if(!tankAuth()||tankBusy)return;if(document.hidden&&!tankQueue.length)return;
+ clearTimeout(tankTimer);tankBusy=true;const gen=tankGeneration;
+ let failed=false,op=tankQueue[0];
+ try{
+  let data;
+  if(!tankReady){data=await tankRequest();if(gen!==tankGeneration||!tankAuth())return;if(!data.initialized)data=await tankRequest('POST',{type:'init',initial:tankSeedPayload()});}
+  else if(op)data=await tankRequest('POST',op);
+  else data=await tankRequest();
+  if(gen!==tankGeneration||!tankAuth())return;
+  if(!applyTankSnapshot(data))throw Error('Ortak durum okunamadı.');
+  tankOnline=true;tankLastError=0;
+  if(op&&data.result){
+   if(tankQueue[0]?.id===op.id)tankQueue.shift();
+   if(data.result.message)toast(data.result.message);
+  }
+  syncStatus(tankQueue.length?'busy':'online',tankQueue.length?'İşlem eşitleniyor…':'Ortak akvaryum · Eşitlendi');
+ }catch(error){
+  if(gen!==tankGeneration||!tankAuth())return;
+  failed=true;tankOnline=false;tankLastError++;
+  syncStatus('offline',tankQueue.length?'Bağlantı bekleniyor · işlem sırada':'Bağlantı yok · son eşitlenen durum');
+ }finally{
+  if(gen===tankGeneration){tankBusy=false;scheduleTank(failed?Math.min(12000,2500+1000*tankLastError):tankQueue.length?0:2500)}
+ }
+}
+function startTankSync(){
+ tankGeneration++;clearTimeout(tankTimer);tankReady=false;tankOnline=false;tankBusy=false;tankQueue=[];tankSeen=new Set();tankRevision=-1;tankUpdated=-1;tankLastError=0;
+ syncStatus('busy','Ortak akvaryuma bağlanılıyor…');runTankSync();
+}
+function stopTankSync(){
+ tankGeneration++;clearTimeout(tankTimer);tankReady=false;tankOnline=false;tankBusy=false;tankQueue=[];tankSeen.clear();tempDraft=null;
+ clearMeal();hidePairEffects();mode='';specialUntil=0;sociableSince=0;syncStatus('busy','Ortak akvaryuma bağlanılıyor…');
+}
+window.addEventListener('aquarium:unlock',startTankSync);
+window.addEventListener('aquarium:lock',stopTankSync);
+window.addEventListener('online',()=>{if(tankAuth())runTankSync()});
+window.addEventListener('offline',()=>{tankOnline=false;if(tankAuth())syncStatus('offline',tankQueue.length?'Bağlantı bekleniyor · işlem sırada':'Bağlantı yok · son eşitlenen durum')});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tankAuth())runTankSync()});
 const percent=v=>Math.round(v)+'%';
-// İlişkimizin takvim başlangıcı: 13 Kasım 2026, Türkiye saati (her cihazda aynı).
-const togetherSince=Date.UTC(2026,10,13), dayMs=86400000;
+// Relationship counter uses a private numeric calendar anchor; never display the start date.
+const dayMs=86400000,togetherSince=20770*dayMs,anchor=new Date(togetherSince);
 const togetherCalendar=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'numeric',day:'numeric'});
 function calendarParts(now=new Date()){
  const p=Object.fromEntries(togetherCalendar.formatToParts(now).map(p=>[p.type,p.value]));return {year:Number(p.year),month:Number(p.month),day:Number(p.day)};
@@ -22,15 +97,15 @@ function daysTogether(now=new Date()){
 }
 // Turkish calendar, independent of the visitor's own time zone.
 function romanticOccasion(now=new Date()){
- const {year,month,day}=calendarParts(now),days=daysTogether(now),months=(year-2026)*12+month-11;
+ const {year,month,day}=calendarParts(now),days=daysTogether(now),months=(year-anchor.getUTCFullYear())*12+month-anchor.getUTCMonth()-1;
  if(Date.UTC(year,month-1,day)<togetherSince)return null;
  const key=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
  let title='',message='',symbol='♥',tone='rose';
- if(month===11&&day===13&&months>0){title=(year-2026)+'. yıl dönümümüz';message='Her yıl yeniden, yine birbirimizi seçiyoruz.';symbol='∞';tone='gold'}
+ if(month===anchor.getUTCMonth()+1&&day===anchor.getUTCDate()&&months>0){title=(year-anchor.getUTCFullYear())+'. yıl dönümümüz';message='Her yıl yeniden, yine birbirimizi seçiyoruz.';symbol='∞';tone='gold'}
  else if(month===2&&day===14){title='Sevgililer Günümüz';message='Bir fanusta, sonsuz sevgi.';symbol='♥'}
  else if(month===1&&day===1){title='Birlikte yeni bir yıl';message='Yeni yılımızın her günü sevgiyle dolsun.';symbol='✦';tone='gold'}
  else if(days>=50&&(days%100===0||days===50)){title=days+'. günümüz';message='Birlikte geçen her gün, ayrı bir mucize.';symbol='✦';tone='gold'}
- else if(day===13&&months>0){title=months+'. ayımız';message='Birlikte nice güzel 13’lere.';symbol='♥'}
+ else if(day===anchor.getUTCDate()&&months>0){title=months+'. ayımız';message='Birlikte nice güzel aylara.';symbol='♥'}
  return title?{key,title,message,symbol,tone}:null;
 }
 function occasionChoices(){
@@ -49,13 +124,13 @@ function render(){
  $('health'+i).textContent=good?'♡ Sağlıklı':'♡ Biraz ilgi istiyor';$('health'+i).style.color=good?'#a9e2c4':'#efca98';
  $('fish'+i+'Desc').textContent=f.h<40?'Acıkmış':f.m<55?'İlgi bekliyor':!state.light?'Dinleniyor':i===0?'Meraklı ve neşeli':'Huzurlu ve sevecen'});
  $('waterVal').textContent=percent(state.quality);$('wb').style.width=percent(state.quality);$('oxygenVal').textContent=percent(state.oxygen);$('ob').style.width=percent(state.oxygen);
- $('tempVal').textContent=state.temp+'°C';$('stageTemp').textContent=state.temp+'°C';$('tempLabel').textContent=state.temp+'°C';$('temperature').value=state.temp;
+ $('tempVal').textContent=state.temp+'°C';$('stageTemp').textContent=state.temp+'°C';$('tempLabel').textContent=(tempDraft??state.temp)+'°C';$('temperature').value=tempDraft??state.temp;
  $('filterState').textContent='Filtre '+(state.filter?'açık':'kapalı');$('filterDot').classList.toggle('off',!state.filter);$('lightState').textContent=state.light?'Gün ışığı':'Gece modu';$('lightDot').classList.toggle('off',!state.light);$('nightBtn').textContent=state.light?'☼':'☾';$('nightBtn').setAttribute('aria-pressed',String(!state.light));
  aquarium.classList.toggle('night',!state.light);aquarium.classList.toggle('romance-night',isRomanticNight());aquarium.classList.toggle('no-air',!state.air);aquarium.dataset.theme=state.theme;$('sceneName').textContent=themes[state.theme];document.querySelectorAll('button.theme-card').forEach(b=>{let yes=b.dataset.theme===state.theme;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',String(yes))});
  updateDanceCaption();
  document.querySelector('[data-action="filterToggle"]').textContent=state.filter?'Filtreyi kapat':'Filtreyi aç';document.querySelector('[data-action="airToggle"]').textContent=state.air?'Hava motorunu kapat':'Hava motorunu aç';document.querySelector('[data-action="night"]').textContent=state.light?'Gece moduna geç':'Gün ışığını aç';
  const log=$('careLog');log.replaceChildren();if(!state.logs.length){let p=document.createElement('p');p.className='empty';p.textContent='İlk bakım anımızı bekliyoruz. ♡';log.append(p)}else state.logs.slice(0,12).forEach(l=>{let row=document.createElement('div');row.className='log-entry';let ico=document.createElement('i');ico.textContent=l.icon;let label=document.createElement('span');label.textContent=l.label;let time=document.createElement('time');time.textContent=new Date(l.date).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});row.append(ico,label,time);log.append(row)});
- if(state.test){let r=$('testResult');r.replaceChildren();for(let [name,value] of Object.entries(state.test)){let div=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');small.textContent=name;strong.textContent=value;div.append(small,strong);r.append(div)}}
+ if(state.test){let r=$('testResult');r.replaceChildren();for(let [name,value] of Object.entries(state.test)){let div=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');small.textContent=name;strong.textContent=value;div.append(small,strong);r.append(div)}}else $('testResult').textContent='Henüz su testi yapılmadı.';
 
 }
 const care=[
@@ -545,36 +620,37 @@ function hearts(x,y,n=5,kind=''){
  }
  layer.append(burst);ripple(x/100,y/100);setTimeout(()=>burst.remove(),3200);
 }
-function showLove(indices=[0,1]){indices.forEach(i=>{state.fish[i].m=clamp(state.fish[i].m+6);hearts(fishPos[i].x,fishPos[i].y,8);const fishEl=$('fish'+i);fishEl.classList.remove('fish-loved');void fishEl.offsetWidth;fishEl.classList.add('fish-loved');setTimeout(()=>fishEl.classList.remove('fish-loved'),1400)});state.love++;if(mode!=='feed'){hidePairEffects();activeFish=indices;mode='love';specialUntil=performance.now()+3200;}record(indices.length===2?'İki kalbe sevgi gönderildi.':(indices[0]===0?'Küçük Prens':'Bal Kız')+' sevildi.','♡',false);toast('Sevgi, suya karıştı. ♡')}
-function feed(choice){let now=Date.now();if(mode==='feed'||now-state.lastFeed<15000){toast('Minikler yeni yedi; biraz bekleyelim.');return}let ids=choice==='0'?[0]:choice==='1'?[1]:[0,1];if(ids.every(i=>state.fish[i].h>=97)){toast('Miniklerin karnı zaten tok. Biraz sonra!');return}
- state.lastFeed=now;ids.forEach(i=>{state.fish[i].h=clamp(state.fish[i].h+18);state.fish[i].m=clamp(state.fish[i].m+3)});state.quality=clamp(state.quality-2);
- startMeal(ids,performance.now());record(ids.length===2?'İki balığa birlikte yem verildi.':fishName(ids[0])+' beslendi.','◉');toast(ids.length===2?'Önce birbirlerini bekleyecekler. ♡':'Afiyet olsun, minik kalp!')
+function showLove(indices=[0,1]){submitTank('love',indices)}
+function feed(choice){submitTank('feed',choice)}
+function water(choice){submitTank('water',Number(choice))}
+function performTankEvent(event,age){
+ const t=performance.now(),v=event.value;
+ // An accepted shared movement follows the server's meal cooldown, even after a suspended browser tab.
+ if(['play','dance','touch'].includes(event.kind)&&mode==='feed'){clearMeal();mode='';specialUntil=0;}
+ switch(event.kind){
+ case'feed':if(Array.isArray(v)&&v.length)startMeal(v,t-Math.min(age,4000));break;
+ case'love':if(Array.isArray(v)){v.forEach(i=>{hearts(fishPos[i].x,fishPos[i].y,8);const f=$('fish'+i);f.classList.remove('fish-loved');void f.offsetWidth;f.classList.add('fish-loved');setTimeout(()=>f.classList.remove('fish-loved'),1400)});if(mode!=='feed'){hidePairEffects();activeFish=v;mode='love';specialUntil=t+3200;}}break;
+ case'water':aquarium.animate([{filter:'brightness(1)'},{filter:'brightness(1.18)'},{filter:'brightness(1)'}],{duration:1100});break;
+ case'night':if(!v&&mode!=='feed'){mode='';specialUntil=0;startSocial(t,'sleep')}break;
+ case'play':if(mode!=='feed'){hidePairEffects();activeFish=[0,1];mode='play';specialUntil=t+5500;hearts(50,47,10)}break;
+ case'dance':if(mode!=='feed'&&socialOrder.includes(v)){mode='';specialUntil=0;startSocial(t,v);}break;
+ case'touch':if(mode!=='feed'&&v){hidePairEffects();target=v;mode='touch';activeFish=[0,1];specialUntil=t+3500;hearts(target.x,target.y,2)}break;
+ }
 }
-function water(choice){let pct=Number(choice);state.quality=clamp(state.quality+(pct/25)*22);state.oxygen=clamp(state.oxygen+5);state.fish.forEach(f=>f.m=clamp(f.m+2));record('%'+pct+' kısmi su değişimi yapıldı.','◒');toast('Taze, berrak su geldi!');aquarium.animate([{filter:'brightness(1)'},{filter:'brightness(1.18)'},{filter:'brightness(1)'}],{duration:1100})}
 let confirmAction=null;function dialog(title,desc,options,onConfirm){$('modalTitle').textContent=title;$('modalText').textContent=desc;const el=$('modalOptions');el.replaceChildren();options.forEach(([value,label],i)=>{let row=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='radio';input.name='option';input.value=value;input.checked=i===0;span.textContent=label;row.append(input,span);el.append(row)});confirmAction=onConfirm;$('modal').hidden=false;$('modalConfirm').focus()}
 let previousFocus=null;function closeDialog(){ $('modal').hidden=true;confirmAction=null;if(previousFocus)previousFocus.focus() }
 $('closeModal').addEventListener('click',closeDialog);$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeDialog()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)closeDialog()});$('modalConfirm').addEventListener('click',()=>{let value=$('modalOptions').querySelector('input:checked')?.value;let fn=confirmAction;closeDialog();if(fn)fn(value)});
 function action(a){previousFocus=document.activeElement;switch(a){
  case'feed':dialog('Minik ziyafet','Az miktarda, keyifle. Hangi dostumuzu besleyelim?',[['both','İkisine birden'],['1','Bal Kız'],['0','Küçük Prens']],feed);break;
  case'water':dialog('Suyu tazeleyelim','Kısmi su değişimiyle sanal akvaryumun kalitesini iyileştir.',[['15','%15 kısmi değişim'],['25','%25 kısmi değişim']],water);break;
- case'oxygen':state.oxygen=clamp(state.oxygen+14);state.air=true;record('Su havalandırıldı.','◌');toast('Bolca taze oksijen!');break;
- case'filterToggle':state.filter=!state.filter;record('Filtre '+(state.filter?'açıldı.':'kapatıldı.'),'✧');toast(state.filter?'Filtre çalışıyor.':'Filtre kapalı; su kalitesi düşebilir.');break;
- case'filterClean':state.quality=clamp(state.quality+12);state.filter=true;record('Filtre bakımı yapıldı.','✧');toast('Filtre temiz ve hazır.');break;
- case'gravel':state.quality=clamp(state.quality+11);record('Dipteki yem artıkları temizlendi.','✦');toast('Dip artık tertemiz.');break;
- case'glass':state.quality=clamp(state.quality+4);record('Cam ve dekor temizlendi.','◇');toast('Dünyamız ışıl ışıl!');break;
- case'airToggle':state.air=!state.air;record('Hava motoru '+(state.air?'açıldı.':'kapatıldı.'),'◌');toast(state.air?'Kabarcıklar geri geldi.':'Hava motoru kapalı.');break;
- case'night':state.light=!state.light;if(!state.light)state.fish.forEach(f=>f.m=clamp(f.m+2));record(state.light?'Gün ışığı açıldı.':'Gece modu başladı.','☾');toast(state.light?'Günaydın, minikler!':'İyi geceler, iki güzel kalp.');if(!state.light&&mode!=='feed'){mode='';specialUntil=0;startSocial(performance.now(),'sleep')}break;
- case'play':if(mode==='feed'){toast('Önce iki minik yemeğini bitirsin. ♡');break}hidePairEffects();state.fish.forEach(f=>f.m=clamp(f.m+8));activeFish=[0,1];mode='play';specialUntil=performance.now()+5500;hearts(50,47,10);record('Birlikte oyun oynadılar.','♡');toast('Birbirlerine doğru yüzüyorlar!');break;
- case'health': {let good=state.fish.every(f=>f.h>=45&&f.m>=50)&&state.quality>=55&&state.oxygen>=55&&state.temp>=18&&state.temp<=23;dialog('Miniklerin sağlık kontrolü',good?'İştah, hareket ve sanal su dengesi iyi görünüyor.':'Minikler biraz bakım istiyor. Tokluk, su kalitesi, oksijen ve sıcaklık göstergelerine göz at.',[],()=>record(good?'Sağlık kontrolü: iyi.':'Sağlık kontrolü: ilgi gerekli.','♡'));break}
- case'plants':state.fish.forEach(f=>f.m=clamp(f.m+3));record('Bitkiler ve saklanma alanları düzenlendi.','✿');toast('Minikler yeni saklanma yerlerini sevdi.');break;
- case'test':state.test={'pH':(7.2+(100-state.quality)/200).toFixed(1),'Amonyak':state.quality>80?'0 mg/L':'Yüksek','Nitrit':state.quality>70?'0 mg/L':'Yüksek','Nitrat':Math.round((100-state.quality)*.5)+' mg/L','Ölçüm':'Sanal'};record('Sanal su testi yapıldı.','◒');toast('Sanal su testi hazır.');break;
+ case'health':{const good=state.fish.every(f=>f.h>=45&&f.m>=50)&&state.quality>=55&&state.oxygen>=55&&state.temp>=18&&state.temp<=23;dialog('Miniklerin sağlık kontrolü',good?'İştah, hareket ve sanal su dengesi iyi görünüyor.':'Minikler biraz bakım istiyor. Tokluk, su kalitesi, oksijen ve sıcaklık göstergelerine göz at.',[],()=>submitTank('health'));break}
+ default:submitTank(a);break;
  }}
 document.addEventListener('click',e=>{const btn=e.target.closest('[data-action]');if(btn)action(btn.dataset.action)});
 $('danceBtn').addEventListener('click',()=>{
- if(mode==='feed'){toast('Önce minikler birlikte yemeğini bitirsin. ♡');return}
  previousFocus=document.activeElement;
  dialog('Birlikte dans edelim','Bal Kız ve Küçük Prens için bir hareket seç.',[['kiss','♡ Minik öpücük'],['hug','♡ Birbirlerine sarılsınlar'],['orbit','✧ Dairesel dans'],['heart','♥ Kalp dansı'],['follow','Birbirlerini takip etsinler'],['glide','Yan yana süzülsünler'],['sleep','☾ Birlikte uyusunlar'],['surprise','✦ Birbirlerine sürpriz yapsınlar']],choice=>{
-  if(mode==='feed')return;mode='';specialUntil=0;startSocial(performance.now(),choice);toast(danceLabels[choice]||'Dans başlıyor. ♡')
+  submitTank('dance',choice)
  });
 });
 $('occasionBtn').addEventListener('click',replayOccasion);
@@ -585,15 +661,16 @@ $('loveBtn').addEventListener('click',()=>showLove());$('nightBtn').addEventList
  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)showLove([i])}});
  el.addEventListener('dragstart',e=>e.preventDefault());
 });
-aquarium.addEventListener('click',e=>{if(e.target.closest('button,.fish,.stage-header,.stage-bottom'))return;if(mode==='feed')return;hidePairEffects();let r=aquarium.getBoundingClientRect();target={x:clamp((e.clientX-r.left)/r.width*100,20,80),y:clamp((e.clientY-r.top)/r.height*100,30,66)};mode='touch';activeFish=[0,1];specialUntil=performance.now()+3500;hearts(target.x,target.y,2)});
-$('temperature').addEventListener('input',e=>{state.temp=Number(e.target.value);$('tempLabel').textContent=state.temp+'°C';$('stageTemp').textContent=state.temp+'°C';$('tempVal').textContent=state.temp+'°C'});$('temperature').addEventListener('change',()=>record('Sıcaklık '+state.temp+'°C olarak ayarlandı.','☼'));
-document.querySelectorAll('.theme-card').forEach(b=>b.addEventListener('click',()=>{state.theme=b.dataset.theme;persist();render();toast(themes[state.theme]+' teması açıldı.');aquarium.scrollIntoView({behavior:'smooth',block:'nearest'})}));
-function tab(name){if(!['home','memories','calendar'].includes(name))name='home';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===name));document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')});window.scrollTo({top:0,behavior:'smooth'})}
+aquarium.addEventListener('click',e=>{if(e.target.closest('button,.fish,.stage-header,.stage-bottom'))return;let r=aquarium.getBoundingClientRect();submitTank('touch',{x:clamp((e.clientX-r.left)/r.width*100,20,80),y:clamp((e.clientY-r.top)/r.height*100,30,66)})});
+$('temperature').addEventListener('input',e=>{tempDraft=Number(e.target.value);$('tempLabel').textContent=tempDraft+'°C'});
+$('temperature').addEventListener('change',e=>{const wanted=Number(e.target.value);tempDraft=null;render();submitTank('temperature',wanted)});
+document.querySelectorAll('.theme-card').forEach(b=>b.addEventListener('click',()=>{submitTank('theme',b.dataset.theme);aquarium.scrollIntoView({behavior:'smooth',block:'nearest'})}));
+function tab(name){if(!['home','memories','calendar'].includes(name))name='home';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===name));document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')});window.scrollTo({top:0,behavior:'smooth'});if(name==='home'&&tankAuth())runTankSync()}
 document.querySelectorAll('.nav-btn[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab(b.dataset.tab);history.replaceState(null,'','#'+b.dataset.tab)}));document.querySelector('.brand').addEventListener('click',()=>tab('home'));window.addEventListener('hashchange',()=>tab(location.hash.slice(1)));tab(location.hash.slice(1));
 $('careLink').addEventListener('click',()=>$('care').scrollIntoView({behavior:'smooth'}));
 $('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('Tarayıcı tam ekranı desteklemiyor.'));else toast('Tarayıcı tam ekranı desteklemiyor.')});
 // Older browser-local notes stay on this device until explicitly reshared.
 window.aquariumLocalNotes=()=>Array.isArray(state.notes)?state.notes.slice():[];
 window.removeAquariumLocalNote=id=>{state.notes=state.notes.filter(n=>n.id!==id);persist();};
-setInterval(()=>{let hrs=Math.min(1,Math.max(1/120,(Date.now()-state.updated)/3600000));state.fish.forEach(f=>{f.h=clamp(f.h-hrs*2.1,20);f.m=clamp(f.m-hrs*.9,35)});state.quality=clamp(state.quality-hrs*(state.filter?1.1:3.3),35);state.oxygen=clamp(state.oxygen+hrs*(state.air?.3:-4),35);persist();render()},30000);
+setInterval(()=>{if(!document.hidden)render()},30000);
 window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!suspendedAt)suspendedAt=performance.now()}else render()});render();
