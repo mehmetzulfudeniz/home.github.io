@@ -10,13 +10,33 @@ let toastTimer;function toast(t){$('toast').textContent=t;$('toast').classList.a
 // The server, not any individual phone, owns the care state and aging clock.
 let tankReady=false,tankOnline=false,tankBusy=false,tankGeneration=0,tankTimer=0,tankQueue=[],tankSeen=new Set(),tankRevision=-1,tankUpdated=-1,tankLastError=0,tempDraft=null;
 const tankAuth=()=>window.aquariumPrivate?.isUnlocked()===true;
+// Use a monotonic local clock mapped to the server clock, not the phone's wall clock.
+const livePollMs=650,liveSceneMs={kiss:9000,hug:13000,surprise:14500,orbit:16500,heart:19500,follow:13500,glide:10000,sleep:17000};
+let tankClockOffset=null,clockSamples=[],tankEvents=[],visualKey='',sharedScene=null,previewUntil=0,previewStarted=0;
+const autoOccasionAttempts=new Set();
+const sharedPrimary=new Set(['feed','play','touch','dance','night','occasion']);
+function clockSample(serverTime,sent,received){
+ if(!Number.isFinite(serverTime))return;
+ const rtt=Math.max(0,received-sent),offset=serverTime-received+Math.min(160,rtt/2);
+ clockSamples.push({rtt,offset});if(clockSamples.length>12)clockSamples.shift();
+ const best=[...clockSamples].sort((a,b)=>a.rtt-b.rtt).slice(0,3).map(x=>x.offset).sort((a,b)=>a-b),estimate=best[Math.floor(best.length/2)];
+ tankClockOffset=tankClockOffset===null?estimate:tankClockOffset+(estimate-tankClockOffset)*.35;
+}
+const liveNow=(t=performance.now())=>t+(tankClockOffset??(Date.now()-performance.now()));
+function hashScene(id){let a=2166136261;for(const c of String(id))a=Math.imul(a^c.charCodeAt(0),16777619);return a>>>0}
+function seededRandom(id){let v=hashScene(id)||1;return ()=>{v^=v<<13;v^=v>>>17;v^=v<<5;return (v>>>0)/4294967296}}
+function automaticScene(now){
+ const entries=Object.entries(liveSceneMs),total=entries.reduce((sum,[,duration])=>sum+duration,0);
+ const cycle=Math.floor(now/total)*total;let start=cycle;
+ for(const [kind,duration] of entries){if(now<start+duration)return {id:'auto:'+start,kind:'dance',value:kind,startAt:start,endAt:start+duration};start+=duration}
+}
 function syncStatus(kind,text){
- const el=$('syncStatus');if(!el)return;el.dataset.status=kind;el.querySelector('span').textContent=text;
+ const el=$('syncStatus');if(!el)return;if(el.dataset.status!==kind)el.dataset.status=kind;const label=el.querySelector('span');if(label.textContent!==text)label.textContent=text;
 }
 function tankSeedPayload(){
  const {notes,revision,events,receipts,...initial}=state;return initial;
 }
-function scheduleTank(delay=2500){
+function scheduleTank(delay=$('home').classList.contains('active')?livePollMs:2500){
  clearTimeout(tankTimer);if(tankAuth())tankTimer=setTimeout(runTankSync,delay);
 }
 function submitTank(type,value=null){
@@ -26,25 +46,22 @@ function submitTank(type,value=null){
  syncStatus('busy','İşlem eşitleniyor…');runTankSync();
 }
 function applyTankSnapshot(data){
- if(!data?.initialized||!Array.isArray(data.state?.fish)||data.state.fish.length!==2)return false;
+ if(!data?.initialized)return false;
+ if(data.unchanged&&tankReady)return true;
+ if(!Array.isArray(data.state?.fish)||data.state.fish.length!==2)return false;
  const snap=data.state,rev=Number(snap.revision)||0,updated=Number(snap.updated)||0;
  if(rev<tankRevision||(rev===tankRevision&&updated<tankUpdated))return true;
- const notes=state.notes;state={...fresh(),...snap,notes:Array.isArray(notes)?notes:[]};
- tankRevision=rev;tankUpdated=updated;tankReady=true;persist();render();
- const events=Array.isArray(data.events)?data.events:[],serverNow=Number(data.serverTime)||Date.now();
- const activeHome=!document.hidden&&$('home').classList.contains('active')&&!document.body.classList.contains('locked');
- if(activeHome){resumeClock(performance.now());for(const event of events){
-  if(!event||tankSeen.has(event.id))continue;
-  const age=Math.max(0,serverNow-Number(event.at));const ttl={feed:12000,love:5000,play:6500,night:12000,water:5000,dance:16000,touch:4000}[event.kind]||0;
-  tankSeen.add(event.id);if(age<=ttl&&ttl>0)performTankEvent(event,age);
- }}
- if(tankSeen.size>160)tankSeen=new Set([...tankSeen].slice(-100));
- return true;
+ if(Array.isArray(data.events))tankEvents=data.events.filter(e=>e&&Number.isFinite(e.startAt)&&Number.isFinite(e.endAt)&&e.endAt>e.startAt).sort((a,b)=>a.startAt-b.startAt||a.revision-b.revision);
+ // Do not rebuild the interface 1–2 times per second if only the live clock changed.
+ const changed=!tankReady||rev!==tankRevision||updated!==tankUpdated;
+ if(changed){const notes=state.notes;state={...fresh(),...snap,notes:Array.isArray(notes)?notes:[]};tankRevision=rev;tankUpdated=updated;persist();render();}
+ tankReady=true;return true;
 }
 async function tankRequest(method='GET',body){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
+ const sent=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
  try{const opts={method,signal:controller.signal};if(body!==undefined){opts.headers={'Content-Type':'application/json'};opts.body=JSON.stringify(body)}
-  return await (await window.aquariumPrivate.request('/aquarium',opts)).json();
+  const path=method==='GET'&&tankReady?'/aquarium?revision='+tankRevision+'&updated='+tankUpdated:'/aquarium';
+  const data=await (await window.aquariumPrivate.request(path,opts)).json();clockSample(data.serverTime,sent,performance.now());return data;
  }finally{clearTimeout(timer)}
 }
 async function runTankSync(){
@@ -63,21 +80,21 @@ async function runTankSync(){
    if(tankQueue[0]?.id===op.id)tankQueue.shift();
    if(data.result.message)toast(data.result.message);
   }
-  syncStatus(tankQueue.length?'busy':'online',tankQueue.length?'İşlem eşitleniyor…':'Ortak akvaryum · Eşitlendi');
+  syncStatus(tankQueue.length?'busy':'online',tankQueue.length?'İşlem eşitleniyor…':'Ortak akvaryum · Canlı');
  }catch(error){
   if(gen!==tankGeneration||!tankAuth())return;
   failed=true;tankOnline=false;tankLastError++;
   syncStatus('offline',tankQueue.length?'Bağlantı bekleniyor · işlem sırada':'Bağlantı yok · son eşitlenen durum');
  }finally{
-  if(gen===tankGeneration){tankBusy=false;scheduleTank(failed?Math.min(12000,2500+1000*tankLastError):tankQueue.length?0:2500)}
+  if(gen===tankGeneration){tankBusy=false;scheduleTank(failed?Math.min(12000,1200+800*tankLastError):tankQueue.length?0:$('home').classList.contains('active')?livePollMs:2500)}
  }
 }
 function startTankSync(){
- tankGeneration++;clearTimeout(tankTimer);tankReady=false;tankOnline=false;tankBusy=false;tankQueue=[];tankSeen=new Set();tankRevision=-1;tankUpdated=-1;tankLastError=0;
+ tankGeneration++;clearTimeout(tankTimer);tankReady=false;tankOnline=false;tankBusy=false;tankQueue=[];tankSeen=new Set();tankRevision=-1;tankUpdated=-1;tankLastError=0;tankEvents=[];tankClockOffset=null;clockSamples=[];visualKey='';sharedScene=null;previewUntil=0;autoOccasionAttempts.clear();
  syncStatus('busy','Ortak akvaryuma bağlanılıyor…');runTankSync();
 }
 function stopTankSync(){
- tankGeneration++;clearTimeout(tankTimer);tankReady=false;tankOnline=false;tankBusy=false;tankQueue=[];tankSeen.clear();tempDraft=null;
+ tankGeneration++;clearTimeout(tankTimer);tankReady=false;tankOnline=false;tankBusy=false;tankQueue=[];tankSeen.clear();tempDraft=null;tankEvents=[];tankClockOffset=null;clockSamples=[];visualKey='';sharedScene=null;previewUntil=0;autoOccasionAttempts.clear();
  clearMeal();hidePairEffects();mode='';specialUntil=0;sociableSince=0;syncStatus('busy','Ortak akvaryuma bağlanılıyor…');
 }
 window.addEventListener('aquarium:unlock',startTankSync);
@@ -217,7 +234,7 @@ function hidePairEffects(){
  [0,1].forEach(i=>$('fish'+i).classList.remove('fish-resting','fish-hugging'));sleepPair=null;hugPair=null;gift=null;celebration=null;specialCaption='';
 }
 function startHug(t){
- const left=fishPos[1].x<=fishPos[0].x?1:0,w=stageSize.w,h=stageSize.h;
+ const left=sharedScene?1:fishPos[1].x<=fishPos[0].x?1:0,w=stageSize.w,h=stageSize.h;
  const gap=Math.max(76,Math.min(getKissDistance()*.79,fishWidth(0)*.80)),vertical=Math.max(14,Math.min(36,fishWidth(0)*.17));
  hugPair={left,settled:false,at:0,goals:[0,1].map(i=>({x:50+(i===left?-1:1)*gap/w*50,y:48+(i===left?-1:1)*vertical/h*50,face:i===left?1:-1,pitch:8}))};
  activityCaption(isRomanticNight()?'Ay ışığında birbirlerine yaklaşıyorlar…':'Birbirlerine sarılmak için yaklaşıyorlar…');
@@ -229,11 +246,11 @@ function hugGoals(t){
 }
 function updateHug(t){
  const h=hugPair;if(!h)return;
- if(!h.settled&&(fishPos.every((f,i)=>pixelDistance(f,h.goals[i])<15&&f.face===h.goals[i].face&&Math.hypot(f.vx,f.vy)<3.4)||(reduceMotion&&t-socialStart>2000))){
-  h.settled=true;h.at=t;socialEnd=Math.max(socialEnd,t+6200);lastAutoHeart=t;
+ if(!h.settled&&(sharedScene?t-socialStart>=3900:(fishPos.every((f,i)=>pixelDistance(f,h.goals[i])<15&&f.face===h.goals[i].face&&Math.hypot(f.vx,f.vy)<3.4)||(reduceMotion&&t-socialStart>2000)))){
+  h.settled=true;h.at=sharedScene?socialStart+3900:t;if(!sharedScene)socialEnd=Math.max(socialEnd,t+6200);lastAutoHeart=t;
   const e=$('hugAura');if(e)e.hidden=false;
   [0,1].forEach(i=>$('fish'+i).classList.add('fish-hugging'));
-  hearts((fishPos[0].x+fishPos[1].x)/2,(fishPos[0].y+fishPos[1].y)/2-8,10,'hug');
+  if(!sharedScene||t-h.at<3500)hearts((fishPos[0].x+fishPos[1].x)/2,(fishPos[0].y+fishPos[1].y)/2-8,10,'hug',sharedScene?seededRandom(sharedScene.id+':hug'):Math.random,sharedScene?Math.max(0,t-h.at):0);
   activityCaption('Yüzgeçleri birbirlerine değdi; şimdi sımsıkı sarılıyorlar. ♡');
  }
  if(h.settled){positionEffect($('hugAura'),(fishPos[0].x+fishPos[1].x)/2,(fishPos[0].y+fishPos[1].y)/2-3)}
@@ -243,31 +260,37 @@ function revealOccasion(t){
  event.revealed=true;if(!event.preview){celebratedKeys.add(event.key);try{localStorage.setItem('bal-prens-occasion-v2',JSON.stringify([...celebratedKeys].slice(-200)))}catch{}}
  occasionCooldownUntil=t+24000;
  const el=$('occasionMagic');if(el){el.dataset.tone=event.tone;el.dataset.gift=event.gift||'heart';$('occasionTitle').textContent=event.title;$('occasionMessage').textContent=event.message;$('occasionSymbol').textContent=event.symbol;el.hidden=false}
- activityCaption(event.title+' — '+(event.preview?'Romantik animasyon önizlemesi.':'İki kalp, bir dünya. ♡'));socialEnd=t+7400;if(event.custom&&!event.preview)window.aquariumCalendar?.onReveal(event);
+ activityCaption(event.title+' — '+(event.preview?'Romantik animasyon önizlemesi.':'İki kalp, bir dünya. ♡'));if(!sharedScene)socialEnd=t+7400;if(event.custom&&!event.preview)window.aquariumCalendar?.onReveal(event);
  hearts(30,40,12,'celebration');hearts(70,40,12,'celebration');
 }
 function maybeOccasion(t){
- if(t-lastOccasionCheck<850)return;lastOccasionCheck=t;
- const event=occasionChoices().find(x=>!celebratedKeys.has(x.key));if(!event){occasionReadyAt=0;return}
+ if(!tankReady||!tankOnline||t-lastOccasionCheck<1000)return;lastOccasionCheck=t;
+ const event=occasionChoices().find(x=>!celebratedKeys.has(x.key)&&!autoOccasionAttempts.has(x.key));
+ if(!event){occasionReadyAt=0;return}
  if(!occasionReadyAt)occasionReadyAt=t+2700;
- if(t>=occasionReadyAt&&t>=occasionCooldownUntil&&!mode&&socialMode!=='celebrate'){occasionReadyAt=0;startSocial(t,'celebrate',event)}
+ if(t>=occasionReadyAt&&t>=occasionCooldownUntil&&!mode&&socialMode!=='celebrate'){
+  occasionReadyAt=0;autoOccasionAttempts.add(event.key);submitTank('occasion',{...event,auto:true});
+ }
 }
 function playOccasion(event){
  if(!event||document.body.classList.contains('locked'))return;
  tab('home');history.replaceState(null,'','#home');const t=performance.now();resumeClock(t);
  aquarium.scrollIntoView({behavior:reduceMotion?'instant':'smooth',block:'center'});
  if(mode==='feed'){toast('Önce minikler birlikte yemeklerini bitirsin. ♡');return}
+ if(!event.preview){submitTank('occasion',{...event,auto:false});return}
+ // A draft preview is local; a saved special day's surprise is shared.
+ previewUntil=t+22000;previewStarted=liveNow(t);visualKey='';sharedScene=null;
  mode='';specialUntil=0;occasionCooldownUntil=t+22000;startSocial(t,'celebrate',event);
 }
 window.aquariumPlayOccasion=playOccasion;
-window.aquariumClearOccasion=()=>{hidePairEffects();$('occasionTitle').textContent='';$('occasionMessage').textContent='';occasionReadyAt=0;occasionCooldownUntil=0;if(mode!=='feed'){socialMode='kiss';sociableSince=0;socialEnd=0;}updateOccasionButton()};
+window.aquariumClearOccasion=()=>{hidePairEffects();$('occasionTitle').textContent='';$('occasionMessage').textContent='';occasionReadyAt=0;occasionCooldownUntil=0;if(mode!=='feed'){socialMode='kiss';sociableSince=0;socialEnd=0;visualKey='';sharedScene=null;previewUntil=0;}updateOccasionButton()};
 function replayOccasion(){
  const choices=occasionChoices();if(!choices.length)return;if(choices.length===1){playOccasion(choices[0]);return}
  previousFocus=document.activeElement;dialog('Bugünün özel günleri','Bir sürpriz seç.',choices.map((e,i)=>[String(i),e.title]),i=>playOccasion(choices[Number(i)]));
 }
 
 function startGift(t){
- giftGiver=celebration?.author?celebration.author==='bal'?1:0:1-giftGiver;const giver=giftGiver,receiver=1-giver,side=fishPos[giver].x<fishPos[receiver].x?-1:1;
+ giftGiver=celebration?.author?celebration.author==='bal'?1:0:sharedScene?sharedScene.seed%2:1-giftGiver;const giver=giftGiver,receiver=1-giver,side=sharedScene?(giver===1?-1:1):fishPos[giver].x<fishPos[receiver].x?-1:1;
  const source={x:side<0?21:79,y:59},mid=50+(-side)*4,offset=(getKissDistance()+15)/stageSize.w*50;
  gift={giver,receiver,side,source,stage:'find',created:t,revealAt:0,goalGiver:{x:mid+side*offset,y:47},goalReceiver:{x:mid-side*offset,y:47.3},color:giver===1?'rose':'gold'};
  if($('loveGift')){$('loveGift').hidden=false;$('loveGift').dataset.color=celebration?celebration.tone:gift.color;$('loveGift').dataset.phase='find';$('loveGift').dataset.gift=celebration?.gift||'heart';$('giftSymbol').textContent=celebration?.symbol||(giver===1?'♥':'✦');positionEffect($('loveGift'),source.x,source.y)}
@@ -281,31 +304,31 @@ function giftGoals(){
 }
 function updateGift(t){
  const g=gift;if(!g)return;const el=$('loveGift'),f=fishPos[g.giver];
- if(g.stage==='find'&&(pixelDistance(f,{x:clamp(g.source.x-g.side*noseOffset(g.giver)/stageSize.w*100,18,82),y:g.source.y-1.2})<20||t-g.created>4100)){
+ if(g.stage==='find'&&(sharedScene?t-g.created>=4100:(pixelDistance(f,{x:clamp(g.source.x-g.side*noseOffset(g.giver)/stageSize.w*100,18,82),y:g.source.y-1.2})<20||t-g.created>4100))){
   g.stage='carry';if(el)el.dataset.phase='carry';activityCaption(fishName(g.giver)+' hediyesini '+fishName(g.receiver)+(g.receiver===1?'’a':'’e')+' götürüyor…');
  }
  if(g.stage==='carry'){
   const nose=nosePoint(g.giver);positionEffect(el,nose.x,nose.y-3);
-  if((pixelDistance(f,g.goalGiver)<23&&pixelDistance(fishPos[g.receiver],g.goalReceiver)<25)||(reduceMotion&&t-g.created>5500)){
-   g.stage='give';g.revealAt=t;if(el){el.dataset.phase='give';positionEffect(el,(f.x+fishPos[g.receiver].x)/2,45)}
+  if(sharedScene?t-g.created>=8200:((pixelDistance(f,g.goalGiver)<23&&pixelDistance(fishPos[g.receiver],g.goalReceiver)<25)||(reduceMotion&&t-g.created>5500))){
+   g.stage='give';g.revealAt=sharedScene?g.created+8200:t;if(el){el.dataset.phase='give';positionEffect(el,(f.x+fishPos[g.receiver].x)/2,45)}
    lastAutoHeart=t;hearts((f.x+fishPos[g.receiver].x)/2,44,11,'surprise');
    [g.giver,g.receiver].forEach(i=>{$('fish'+i).classList.add('fish-loved');setTimeout(()=>$('fish'+i).classList.remove('fish-loved'),2100)});
-   activityCaption(fishName(g.receiver)+' sürprizine çok sevindi! ♡');socialEnd=Math.max(socialEnd,t+2200);if(socialMode==='celebrate')revealOccasion(t);
+   activityCaption(fishName(g.receiver)+' sürprizine çok sevindi! ♡');if(!sharedScene)socialEnd=Math.max(socialEnd,t+2200);if(socialMode==='celebrate')revealOccasion(t);
   }
  }
  if(g.stage==='give'&&t-g.revealAt>2200&&el)el.hidden=true;
 }
 function startSleep(){
- const left=fishPos[1].x<=fishPos[0].x?1:0,offset=(getKissDistance()+17)/stageSize.w*50;
+ const left=sharedScene?1:fishPos[1].x<=fishPos[0].x?1:0,offset=(getKissDistance()+17)/stageSize.w*50;
  sleepPair={left,goals:[0,1].map(i=>({x:50+(i===left?-offset:offset),y:65+(i===0?.5:0),face:i===left?1:-1})),settled:false,at:0};
 }
 function sleepGoals(t){
- if(!sleepPair)return null;return sleepPair.goals.map((g,i)=>trackGoal(g.x+(sleepPair.settled?Math.sin(t*.0012+i)*.24:0),g.y+(sleepPair.settled?Math.sin(t*.001+i)*.25:0),g.face))
+ if(!sleepPair)return null;return sleepPair.goals.map((g,i)=>trackGoal(g.x+(sleepPair.settled?Math.sin((t-socialStart)*.0012+i)*.24:0),g.y+(sleepPair.settled?Math.sin((t-socialStart)*.001+i)*.25:0),g.face))
 }
 function updateSleep(t){
  const s=sleepPair;if(!s)return;
- if(!s.settled&&(fishPos.every((f,i)=>pixelDistance(f,s.goals[i])<12&&Math.hypot(f.vx,f.vy)<3)||(reduceMotion&&t-socialStart>2500))){
-  s.settled=true;s.at=t;socialEnd=Math.max(socialEnd,t+(isRomanticNight()?10000:6200));
+ if(!s.settled&&(sharedScene?t-socialStart>=4500:(fishPos.every((f,i)=>pixelDistance(f,s.goals[i])<12&&Math.hypot(f.vx,f.vy)<3)||(reduceMotion&&t-socialStart>2500)))){
+  s.settled=true;s.at=sharedScene?socialStart+4500:t;if(!sharedScene)socialEnd=Math.max(socialEnd,t+(isRomanticNight()?10000:6200));
   [0,1].forEach(i=>$('fish'+i).classList.add('fish-resting'));const el=$('sleepDream');if(el)el.hidden=false;
   activityCaption(isRomanticNight()?'Ay ışığında yan yana uyuyorlar. ♡':'Yan yana tatlı bir uykuya daldılar. ♡');
  }
@@ -315,7 +338,7 @@ function updateSleep(t){
 function isRomanticNight(){return !state.light||state.theme==='moon'}
 function updateDanceCaption(){
  const el=$('fishMood');if(!el)return;
- let caption=specialCaption|| (state.fish.some(f=>f.h<40)?'Minikler biraz acıkmış.':state.quality<55?'Suyu tazeleme zamanı.':mode==='feed'?'Miniklerin ziyafet zamanı.':mode==='love'?'Sevgi, suya karıştı. ♡':mode==='play'?'Birlikte oyun oynuyorlar.':(isRomanticNight()?nightDanceLabels:danceLabels)[socialMode]);
+ let caption=specialCaption||(mode==='feed'?'Miniklerin ziyafet zamanı.':mode==='love'?'Sevgi, suya karıştı. ♡':mode==='play'?'Birlikte oyun oynuyorlar.':mode==='touch'?'İki minik kalp dokunuşuna doğru yüzüyor. ♡':sharedScene?(isRomanticNight()?nightDanceLabels:danceLabels)[socialMode]:state.fish.some(f=>f.h<40)?'Minikler biraz acıkmış.':state.quality<55?'Suyu tazeleme zamanı.':(isRomanticNight()?nightDanceLabels:danceLabels)[socialMode]);
  el.textContent=caption||'İki minik kalp, huzur içinde yüzüyor.';
 }
 function nearestCurvePhase(fn){
@@ -344,16 +367,17 @@ function nextSocial(){return socialMode==='celebrate'?(celebration?.animation&&s
 function startSocial(t,which='kiss',occasion=null){
  hidePairEffects();socialMode=which==='celebrate'&&occasion?'celebrate':socialOrder.includes(which)?which:'kiss';if(socialMode==='celebrate')celebration={...occasion,revealed:false};socialStart=t;sociableSince=t||1;nearLast=false;nearSince=0;kissShown=false;heartComplete=false;
  const night=isRomanticNight(),factor=night?1.17:1;
- curveEntry=2600*factor;curveDuration=(socialMode==='heart'?14200:12000)*factor;
- orbitEntry=fishPos.map(f=>({x:f.x,y:f.y}));danceDirection=leader===1?1:-1;
- if(socialMode==='orbit'){orbitPhase=nearestCurvePhase(orbitCurve);socialEnd=t+curveEntry+curveDuration}
- else if(socialMode==='heart'){heartPhase=nearestCurvePhase(heartCurve);socialEnd=t+curveEntry+curveDuration+1600;danceTrails.forEach(tr=>tr.splice(0));}
- else if(socialMode==='kiss'){kissLeft=fishPos[1].x<=fishPos[0].x?1:0;kissGap=getKissDistance();socialEnd=t+7800*factor}
+ curveEntry=sharedScene?2600:2600*factor;curveDuration=sharedScene?Math.max(5000,sharedScene.endAt-sharedScene.startAt-curveEntry-(socialMode==='heart'?1600:0)):(socialMode==='heart'?14200:12000)*factor;
+ orbitEntry=fishPos.map(f=>({x:f.x,y:f.y}));danceDirection=sharedScene?(sharedScene.seed%2?1:-1):leader===1?1:-1;
+ if(socialMode==='orbit'){orbitPhase=sharedScene?0:nearestCurvePhase(orbitCurve);socialEnd=t+curveEntry+curveDuration}
+ else if(socialMode==='heart'){heartPhase=sharedScene?Math.PI/2:nearestCurvePhase(heartCurve);socialEnd=t+curveEntry+curveDuration+1600;danceTrails.forEach(tr=>tr.splice(0));}
+ else if(socialMode==='kiss'){kissLeft=sharedScene?1:fishPos[1].x<=fishPos[0].x?1:0;kissGap=getKissDistance();socialEnd=t+7800*factor}
  else if(socialMode==='hug'){socialEnd=t+10500*factor;startHug(t)}
  else if(socialMode==='surprise'||socialMode==='celebrate'){socialEnd=t+(socialMode==='celebrate'?18500:11500)*factor;startGift(t)}
  else if(socialMode==='sleep'){socialEnd=t+(night?15500:11300);startSleep()}
- else if(socialMode==='follow'){leader=1-leader;chooseGoal(fishPos[leader],leader);lastGoal=t;socialEnd=t+11000*factor}
+ else if(socialMode==='follow'){leader=sharedScene?sharedScene.seed%2:1-leader;if(!sharedScene)chooseGoal(fishPos[leader],leader);lastGoal=t;socialEnd=t+11000*factor}
  else socialEnd=t+8500*factor;
+ if(sharedScene)socialEnd=sharedScene.end;
  aquarium.dataset.dance=socialMode;updateDanceCaption();
 }
 function curveGoals(t){
@@ -368,7 +392,7 @@ function curveGoals(t){
 }
 function socialGoals(t){
  if(!sociableSince)startSocial(t);
- if(t>=socialEnd){if(socialMode==='celebrate')occasionCooldownUntil=Math.max(occasionCooldownUntil,t+18000);startSocial(t,nextSocial());}
+ if(t>=socialEnd&&!sharedScene){if(socialMode==='celebrate')occasionCooldownUntil=Math.max(occasionCooldownUntil,t+18000);startSocial(t,nextSocial());}
  if(socialMode==='orbit'||socialMode==='heart')return curveGoals(t);
  if((socialMode==='surprise'||socialMode==='celebrate')&&gift)return giftGoals();
  if(socialMode==='hug'&&hugPair)return hugGoals(t);
@@ -384,6 +408,11 @@ function socialGoals(t){
   const age=t-socialStart,angle=age/(socialEnd-socialStart)*Math.PI*2;
   const center=50+Math.sin(angle)*13,offset=Math.min(100,Math.max(62,stageSize.w*.10))/stageSize.w*50;
   return [0,1].map(i=>({x:clamp(center+(i===0?offset:-offset),18,82),y:49+(i===0?9:-7)+Math.sin(angle+.5)*6,track:false}));
+ }
+ if(sharedScene){
+  const duration=socialEnd-socialStart,age=t-socialStart;
+  const sample=(i,dt)=>{const u=(age+dt-(i===leader?0:2400))/duration*Math.PI*2;return {x:50+24*Math.sin(u),y:48+10*Math.sin(u*2+.5)+(i===leader?-2:3)}};
+  return [0,1].map(i=>{const a=sample(i,0),b=sample(i,80);return {...trackGoal(a.x,a.y),vx:(b.x-a.x)*12.5,vy:(b.y-a.y)*12.5}});
  }
  const lead=fishPos[leader],other=1-leader;
  if(t-lastGoal>4900||Math.hypot(lead.x-lead.goal.x,lead.y-lead.goal.y)<6){chooseGoal(lead,leader);lastGoal=t;}
@@ -429,8 +458,8 @@ function finishDanceEffects(t){
  if(reduceMotion)return;
  if(socialMode==='kiss'&&!kissShown){
   const a=fishPos[0],b=fishPos[1],gap=Math.abs(a.x-b.x)*stageSize.w/100,dy=Math.abs(a.y-b.y)*stageSize.h/100;
-  if(gap<=kissGap+10&&gap>=kissGap-12&&dy<15&&a.face===(kissLeft===0?1:-1)&&b.face===(kissLeft===1?1:-1)){
-   kissShown=true;lastAutoHeart=t;hearts((a.x+b.x)/2,(a.y+b.y)/2-4,10,'kiss');
+  if(sharedScene?t-socialStart>=3600:(gap<=kissGap+10&&gap>=kissGap-12&&dy<15&&a.face===(kissLeft===0?1:-1)&&b.face===(kissLeft===1?1:-1))){
+   kissShown=true;lastAutoHeart=t;if(!sharedScene||t-socialStart<7100)hearts((a.x+b.x)/2,(a.y+b.y)/2-4,10,'kiss',sharedScene?seededRandom(sharedScene.id+':kiss'):Math.random,sharedScene?Math.max(0,t-socialStart-3600):0);
    [0,1].forEach(i=>{const el=$('fish'+i);el.classList.add('fish-loved');setTimeout(()=>el.classList.remove('fish-loved'),1700)});
    $('fishMood').textContent=isRomanticNight()?'Ay ışığında bir öpücük. ♡':'Minik bir öpücük, kocaman bir sevgi. ♡';
   }
@@ -457,6 +486,12 @@ function keepFishApart(){
  }
 }
 function nearbyLove(t){
+ if(sharedScene){
+  if(mode||!['follow','glide','orbit'].includes(socialMode)||sharedScene.nearShown||t-socialStart<5800)return;
+  sharedScene.nearShown=true;lastAutoHeart=t;if(t-socialStart>=9300)return;
+  hearts((fishPos[0].x+fishPos[1].x)/2,(fishPos[0].y+fishPos[1].y)/2-5,6,'',seededRandom(sharedScene.id+':near'),Math.max(0,t-socialStart-5800));
+  return;
+ }
  if(mode==='feed'||(!mode&&(['sleep','surprise','hug','celebrate'].includes(socialMode)||socialMode==='kiss'&&!kissShown)))return;
  const a=fishPos[0],b=fishPos[1],d=Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
  const threshold=Math.min(235,Math.max(105,stageSize.w*.25));
@@ -474,10 +509,10 @@ function clearMeal(){
 }
 function startMeal(ids,t){
  hidePairEffects();clearMeal();
- const both=ids.length===2,left=fishPos[1].x<=fishPos[0].x?1:0,center=both?50:clamp(fishPos[ids[0]].x,25,75);
+ const both=ids.length===2,left=sharedScene?1:fishPos[1].x<=fishPos[0].x?1:0,center=both?50:sharedScene?(ids[0]===1?36:64):clamp(fishPos[ids[0]].x,25,75);
  const gap=(getKissDistance()+26)/stageSize.w*50;
  const goals=[0,1].map(i=>both?trackGoal(center+(i===left?-gap:gap),42+(i===0?.5:0),i===left?1:-1):trackGoal(i===ids[0]?center:clamp(center+(center<50?28:-28),18,82),i===ids[0]?42:57,i===ids[0]?(fishPos[i].face||1):undefined));
- const first=both?(pixelDistance(fishPos[0],goals[0])<pixelDistance(fishPos[1],goals[1])?0:1):ids[0];
+ const first=both?(sharedScene?1:pixelDistance(fishPos[0],goals[0])<pixelDistance(fishPos[1],goals[1])?0:1):ids[0];
  meal={ids,both,first,goals,start:t,phase:'approach',firstAt:0,eatAt:0,eaten:0,particles:[],starts:fishPos.map(f=>({x:f.x,y:f.y})),lastNibble:-1};
  const layer=$('mealLayer');
  ids.forEach(i=>{
@@ -505,8 +540,8 @@ function updateMeal(t){
  const m=meal;if(!m)return;
  const arrived=m.ids.filter(i=>pixelDistance(fishPos[i],m.goals[i])<17&&Math.hypot(fishPos[i].vx,fishPos[i].vy)<5.5);
  if(m.phase==='approach'||m.phase==='wait'){
-  if(m.both&&arrived.length>=1&&!m.firstAt){m.firstAt=t;m.phase='wait';const waiting=arrived.includes(m.first)?m.first:arrived[0];$('fish'+waiting).classList.add('fish-waiting');activityCaption(fishName(waiting)+' geldi; '+fishName(1-waiting)+(waiting===0?'’ı':'’i')+' bekliyor. ♡')}
-  if((arrived.length===m.ids.length&&(!m.both||t-m.firstAt>=1000))||(reduceMotion&&t-m.start>2100)||t-m.start>10000)beginEating(t);
+  if(m.both&&(sharedScene?t-m.start>=2600:arrived.length>=1)&&!m.firstAt){m.firstAt=sharedScene?m.start+2600:t;m.phase='wait';const waiting=sharedScene?m.first:arrived.includes(m.first)?m.first:arrived[0];$('fish'+waiting).classList.add('fish-waiting');activityCaption(fishName(waiting)+' geldi; '+fishName(1-waiting)+(waiting===0?'’ı':'’i')+' bekliyor. ♡')}
+  if(sharedScene?t-m.start>=5200:((arrived.length===m.ids.length&&(!m.both||t-m.firstAt>=1000))||(reduceMotion&&t-m.start>2100)||t-m.start>10000))beginEating(sharedScene?m.start+5200:t);
  }
  for(const p of m.particles){
   if(p.consumed)continue;
@@ -523,11 +558,12 @@ function updateMeal(t){
  if(m.phase==='eating'){
   const beat=Math.floor((t-m.eatAt)/500);
   if(beat!==m.lastNibble&&beat>=0&&beat<6){m.lastNibble=beat;m.ids.forEach(i=>{const n=nosePoint(i);ripple(n.x/100,n.y/100);const el=$('fish'+i);el.classList.remove('fish-nibble');void el.offsetWidth;el.classList.add('fish-nibble')})}
-  if(t-m.eatAt>=3300){m.phase='finished';m.ids.forEach(i=>$('fish'+i).classList.remove('fish-eating','fish-nibble'));activityCaption(m.both?'Birlikte doyup birbirlerine gülümsediler. ♡':'Minik balığımız doydu.');specialUntil=Math.min(specialUntil,t+1200)}
+  if(t-m.eatAt>=3300){m.phase='finished';m.ids.forEach(i=>$('fish'+i).classList.remove('fish-eating','fish-nibble'));activityCaption(m.both?'Birlikte doyup birbirlerine gülümsediler. ♡':'Minik balığımız doydu.');if(!sharedScene)specialUntil=Math.min(specialUntil,t+1200)}
  }
 }
 function resumeClock(t){
  if(!suspendedAt)return;const dt=Math.max(0,t-suspendedAt);suspendedAt=0;
+ if(tankReady&&tankClockOffset!==null){visualKey='';sharedScene=null;previewUntil=0;mode='';specialUntil=0;clearMeal();hidePairEffects();danceTrails.forEach(tr=>tr.splice(0));nextBubble=t+800;return;}
  if(sociableSince){socialStart+=dt;socialEnd+=dt}if(occasionCooldownUntil)occasionCooldownUntil+=dt;
  if(specialUntil)specialUntil+=dt;
  if(gift){gift.created+=dt;if(gift.revealAt)gift.revealAt+=dt}
@@ -536,12 +572,12 @@ function resumeClock(t){
  lastGoal+=dt;nextBubble=t+800;nearSince=0;occasionReadyAt=0;danceTrails.forEach(tr=>tr.splice(0));
 }
 function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden||document.body.classList.contains('locked')||!$('home').classList.contains('active')){if(!suspendedAt)suspendedAt=t;requestAnimationFrame(animate);return}
- resumeClock(t);maybeOccasion(t);let active=t<specialUntil;
- if(!active&&mode){if(mode==='feed')clearMeal();mode='';startSocial(t,nextSocial());}
+ resumeClock(t);const live=tankReady&&tankClockOffset!==null;if(live)syncSharedMotion(t);maybeOccasion(t);let active=t<specialUntil;
+ if(!active&&mode){if(mode==='feed')clearMeal();mode='';if(!live)startSocial(t,nextSocial());}
  const pairGoals=!active?socialGoals(t):mode==='feed'&&meal?mealGoals(t):null;
  fishPos.forEach((f,i)=>{
   const o=fishPos[1-i];let goal=pairGoals?pairGoals[i]:{...f.goal};if(active&&activeFish.includes(i)&&mode!=='feed'){
-   if(mode==='love'||mode==='play'){goal={x:50+(i===0?-11:11),y:45+(i===0?-2:5)};if(mode==='play'){goal.x+=Math.sin(t*.0017+i*1.1)*8;goal.y+=Math.cos(t*.0018+i)*6}}
+   if(mode==='love'||mode==='play'){goal={x:50+(i===0?-11:11),y:45+(i===0?-2:5)};if(mode==='play'){goal.x+=Math.sin((sharedScene?t-sharedScene.start:t)*.0017+i*1.1)*8;goal.y+=Math.cos((sharedScene?t-sharedScene.start:t)*.0018+i)*6}}
    else if(mode==='feed')goal={x:clamp(target.x+(i===0?-6:6),19,81),y:target.y+i*4};else goal={x:clamp(target.x+(i===0?-7:7),19,81),y:clamp(target.y+(i===0?-3:4),28,68)};
   }else if(active&&mode!=='feed'&&!state.light&&!activeFish.includes(i)){goal={x:f.x,y:f.y}}
   const w=stageSize.w/100,h=stageSize.h/100,dx=goal.x-f.x,dy=goal.y-f.y,dist=Math.hypot(dx*w,dy*h);
@@ -592,7 +628,7 @@ for(let i=0;i<8;i++){
  mote.style.setProperty('--sz',(9+i%4*4)+'px');mote.style.setProperty('--dur',(8+i%4*1.6)+'s');mote.style.setProperty('--delay',(-i*2.35)+'s');$('nightFloat').append(mote);
 }
 // Katmanlı masalsı sevgi efekti: kalp, parıltılar, aura ve yumuşak su halkaları.
-function hearts(x,y,n=5,kind=''){
+function hearts(x,y,n=5,kind='',random=Math.random,age=0){
  const layer=$('particles');if(!layer)return;
  const old=layer.querySelectorAll('.magic-burst');if(old.length>=8)old[0].remove();
  const burst=document.createElement('div');burst.className='magic-burst'+(kind?' magic-'+kind:'')+(isRomanticNight()?' magic-night':'');burst.style.left=x+'%';burst.style.top=y+'%';burst.setAttribute('aria-hidden','true');
@@ -604,38 +640,60 @@ function hearts(x,y,n=5,kind=''){
  const sizeScale=Math.min(1,Math.max(.63,stageSize.w/650));
  for(let i=0;i<count;i++){
   const heart=part('magic-mini-heart',i%4===0?'♡':'♥');
-  const angle=(Math.PI*2*i/count)+(Math.random()-.5)*.47, radius=(58+Math.random()*95)*sizeScale;
-  const dx=Math.cos(angle)*radius, dy=Math.sin(angle)*radius-(24+Math.random()*45)*sizeScale;
+  const angle=(Math.PI*2*i/count)+(random()-.5)*.47, radius=(58+random()*95)*sizeScale;
+  const dx=Math.cos(angle)*radius, dy=Math.sin(angle)*radius-(24+random()*45)*sizeScale;
   heart.style.setProperty('--mx',dx+'px');heart.style.setProperty('--my',dy+'px');
   heart.style.setProperty('--arc-x',dx*.7+'px');heart.style.setProperty('--arc-y',dy*.55+'px');
-  heart.style.setProperty('--s',(12+Math.random()*23)*sizeScale+'px');heart.style.setProperty('--heart-hue',hues[i%hues.length]);
-  heart.style.setProperty('--rot',((Math.random()-.5)*90)+'deg');heart.style.setProperty('--delay',(Math.random()*.23)+'s');heart.style.setProperty('--duration',(1.75+Math.random()*.7)+'s');
+  heart.style.setProperty('--s',(12+random()*23)*sizeScale+'px');heart.style.setProperty('--heart-hue',hues[i%hues.length]);
+  heart.style.setProperty('--rot',((random()-.5)*90)+'deg');heart.style.setProperty('--delay',(random()*.23)+'s');heart.style.setProperty('--duration',(1.75+random()*.7)+'s');
  }
  for(let i=0;i<sparkCount;i++){
   const spark=part('magic-spark',i%3===0?'✦':i%3===1?'✧':'•');
-  const angle=Math.random()*Math.PI*2,r=(40+Math.random()*155)*sizeScale;
+  const angle=random()*Math.PI*2,r=(40+random()*155)*sizeScale;
   spark.style.setProperty('--mx',Math.cos(angle)*r+'px');spark.style.setProperty('--my',(Math.sin(angle)*r-22*sizeScale)+'px');
-  spark.style.setProperty('--delay',(Math.random()*.55)+'s');spark.style.setProperty('--s',(4+Math.random()*12)*sizeScale+'px');
-  spark.style.setProperty('--heart-hue',hues[(i+2)%hues.length]);spark.style.setProperty('--duration',(1.3+Math.random()*.9)+'s');
+  spark.style.setProperty('--delay',(random()*.55)+'s');spark.style.setProperty('--s',(4+random()*12)*sizeScale+'px');
+  spark.style.setProperty('--heart-hue',hues[(i+2)%hues.length]);spark.style.setProperty('--duration',(1.3+random()*.9)+'s');
  }
- layer.append(burst);ripple(x/100,y/100);setTimeout(()=>burst.remove(),3200);
+ layer.append(burst);if(age>0)(burst.getAnimations?.({subtree:true})||[]).forEach(a=>{if(a.currentTime!==null)a.currentTime=age});ripple(x/100,y/100);setTimeout(()=>burst.remove(),Math.max(100,3200-age));
 }
 function showLove(indices=[0,1]){submitTank('love',indices)}
 function feed(choice){submitTank('feed',choice)}
 function water(choice){submitTank('water',Number(choice))}
-function performTankEvent(event,age){
- const t=performance.now(),v=event.value;
- // An accepted shared movement follows the server's meal cooldown, even after a suspended browser tab.
- if(['play','dance','touch'].includes(event.kind)&&mode==='feed'){clearMeal();mode='';specialUntil=0;}
- switch(event.kind){
- case'feed':if(Array.isArray(v)&&v.length)startMeal(v,t-Math.min(age,4000));break;
- case'love':if(Array.isArray(v)){v.forEach(i=>{hearts(fishPos[i].x,fishPos[i].y,8);const f=$('fish'+i);f.classList.remove('fish-loved');void f.offsetWidth;f.classList.add('fish-loved');setTimeout(()=>f.classList.remove('fish-loved'),1400)});if(mode!=='feed'){hidePairEffects();activeFish=v;mode='love';specialUntil=t+3200;}}break;
- case'water':aquarium.animate([{filter:'brightness(1)'},{filter:'brightness(1.18)'},{filter:'brightness(1)'}],{duration:1100});break;
- case'night':if(!v&&mode!=='feed'){mode='';specialUntil=0;startSocial(t,'sleep')}break;
- case'play':if(mode!=='feed'){hidePairEffects();activeFish=[0,1];mode='play';specialUntil=t+5500;hearts(50,47,10)}break;
- case'dance':if(mode!=='feed'&&socialOrder.includes(v)){mode='';specialUntil=0;startSocial(t,v);}break;
- case'touch':if(mode!=='feed'&&v){hidePairEffects();target=v;mode='touch';activeFish=[0,1];specialUntil=t+3500;hearts(target.x,target.y,2)}break;
+function applySharedEffect(event,age){
+ const v=event.value;
+ if(event.kind==='love'&&Array.isArray(v)&&age<3500){
+  const random=seededRandom(event.id);
+  v.forEach(i=>{if(i!==0&&i!==1)return;hearts(fishPos[i].x,fishPos[i].y,8,'',random,age);const f=$('fish'+i);f.classList.remove('fish-loved');void f.offsetWidth;f.classList.add('fish-loved');setTimeout(()=>f.classList.remove('fish-loved'),Math.max(100,1400-age));});
+ }else if(event.kind==='water'&&age<1800){aquarium.animate([{filter:'brightness(1)'},{filter:'brightness(1.18)'},{filter:'brightness(1)'}],{duration:1100,delay:-Math.min(age,1050)});}
+ else if(event.kind==='touch'&&v&&age<3500)hearts(v.x,v.y,4,'',seededRandom(event.id),age);
+ else if(event.kind==='play'&&age<3500)hearts(50,47,10,'',seededRandom(event.id),age);
+}
+function syncSharedMotion(t){
+ const now=liveNow(t);
+ // Each effect uses the server's start time and plays once, including when it is from the other device.
+ for(const event of tankEvents){
+  if(event.startAt>now||tankSeen.has(event.id))continue;
+  tankSeen.add(event.id);if(now<event.endAt)applySharedEffect(event,now-event.startAt);
  }
+ if(tankSeen.size>300)tankSeen=new Set(tankEvents.filter(e=>e.startAt<=now).map(e=>e.id));
+ let latest=null;
+ for(const event of tankEvents)if(sharedPrimary.has(event.kind)&&event.startAt<=now)latest=event;
+ const primary=latest&&now<latest.endAt?latest:null;
+ if(previewUntil>t&&(!primary||primary.startAt<previewStarted))return;
+ previewUntil=0;
+ const scene=primary||automaticScene(now);if(!scene)return;
+ const start=t-(now-scene.startAt),end=t+(scene.endAt-now);
+ if(scene.id===visualKey){if(sharedScene){sharedScene.start=start;sharedScene.end=end;if(mode)specialUntil=end;else{socialStart=start;socialEnd=end;}}return;}
+ visualKey=scene.id;sharedScene={...scene,start,end,seed:hashScene(scene.id),auto:!primary};
+ aquarium.dataset.liveScene=scene.id;aquarium.dataset.liveKind=scene.kind==='dance'?scene.value:scene.kind;
+ clearMeal();hidePairEffects();mode='';specialUntil=0;
+ if(scene.kind==='feed'&&Array.isArray(scene.value)&&scene.value.length){startMeal(scene.value,start);specialUntil=end;}
+ else if(scene.kind==='touch'&&scene.value){target=scene.value;mode='touch';activeFish=[0,1];specialUntil=end;activityCaption('İki minik kalp dokunuşuna doğru yüzüyor. ♡');}
+ else if(scene.kind==='play'){mode='play';activeFish=[0,1];specialUntil=end;activityCaption('Birlikte oyun oynuyorlar. ♡');}
+ else if(scene.kind==='occasion')startSocial(start,'celebrate',scene.value);
+ else if(scene.kind==='night')startSocial(start,'sleep');
+ else startSocial(start,scene.value);
+ if(!mode){socialStart=start;socialEnd=end;}
 }
 let confirmAction=null;function dialog(title,desc,options,onConfirm){$('modalTitle').textContent=title;$('modalText').textContent=desc;const el=$('modalOptions');el.replaceChildren();options.forEach(([value,label],i)=>{let row=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='radio';input.name='option';input.value=value;input.checked=i===0;span.textContent=label;row.append(input,span);el.append(row)});confirmAction=onConfirm;$('modal').hidden=false;$('modalConfirm').focus()}
 let previousFocus=null;function closeDialog(){ $('modal').hidden=true;confirmAction=null;if(previousFocus)previousFocus.focus() }

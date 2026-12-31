@@ -2,6 +2,7 @@
 (()=>{
 const $=id=>document.getElementById(id),apiRoot='https://prens-bal-kiz-muzik.mehmetzulfudeniz.chatgpt.site/api/memory',sessionKey='bal-prens-private-session-v1';
 const people={bal:{name:'Bal Kız',image:'assets/bal.webp'},prens:{name:'Küçük Prens',image:'assets/prens.webp'}};
+let cameraStream=null,cameraJob=0,photoPreparing=false;
 let token='',expires=0,items=[],cursor=null,photoData='',previewJob=0,loading=false,saving=false,stamp='',loginBusy=false,expiryTimer=0,photoCache=new Map(),sessionGeneration=0;
 function stored(){try{return JSON.parse(sessionStorage.getItem(sessionKey)||'null')}catch{return null}}
 function setSession(data){token=data.token;expires=data.expires;try{sessionStorage.setItem(sessionKey,JSON.stringify(data))}catch{}}
@@ -26,8 +27,40 @@ $('gateForm').addEventListener('submit',async e=>{
 });
 $('lockSite').onclick=()=>{displayGate('Dünyamız kilitlendi. Yeniden görüşmek için şifreni gir. ♡');window.scrollTo({top:0,behavior:'instant'});};
 (async()=>{const previous=stored();if(previous?.token&&previous.expires>Date.now()){gateStatus('Oturumun kontrol ediliyor…');$('gateEnter').disabled=true;setSession(previous);try{await request('/session');unlock()}catch{displayGate('Yeniden giriş yap.')}finally{$('gateEnter').disabled=false}}})();
-function clearPhoto(){++previewJob;photoData='';$('notePhoto').value='';$('photoPreviewImg').removeAttribute('src');$('photoPreview').hidden=true}
+function setPhotoSources(open){$('photoSources').hidden=!open;$('photoPicker').setAttribute('aria-expanded',String(open))}
+function stopCamera(){
+ ++cameraJob;if(cameraStream){cameraStream.getTracks().forEach(track=>track.stop());cameraStream=null}
+ $('cameraPhotoVideo').srcObject=null;$('cameraPhotoPanel').hidden=true;$('cameraShutter').disabled=true;$('cameraPhotoStatus').textContent='';
+}
+function clearPhoto(){++previewJob;photoPreparing=false;photoData='';$('notePhoto').value='';$('noteCamera').value='';$('photoPreviewImg').removeAttribute('src');$('photoPreview').hidden=true;setPhotoSources(false);stopCamera();$('saveNote').disabled=saving}
 $('removePhoto').onclick=clearPhoto;
+$('photoPicker').onclick=()=>setPhotoSources($('photoSources').hidden);
+$('galleryPhotoBtn').onclick=()=>{stopCamera();$('notePhoto').value='';$('notePhoto').click()};
+$('cameraCancel').onclick=()=>{stopCamera();setPhotoSources(true)};
+$('cameraPhotoBtn').onclick=async()=>{
+ stopCamera();
+ // The native capture picker is best on mobile (including Android/iOS).
+ if(matchMedia('(pointer: coarse)').matches||!navigator.mediaDevices?.getUserMedia){$('noteCamera').value='';$('noteCamera').click();return}
+ const job=++cameraJob;setPhotoSources(false);$('cameraPhotoPanel').hidden=false;$('cameraPhotoStatus').textContent='Kamera açılıyor…';
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  if(job!==cameraJob||!token){stream.getTracks().forEach(t=>t.stop());return}
+  cameraStream=stream;const video=$('cameraPhotoVideo');video.srcObject=stream;await video.play();
+  if(job!==cameraJob)return;$('cameraShutter').disabled=false;$('cameraPhotoStatus').textContent='Hazır olduğunda fotoğrafı çek. ♡';
+ }catch(error){
+  if(job!==cameraJob)return;stopCamera();setPhotoSources(true);memoryStatus('Kamera açılamadı. Kamera iznini kontrol et veya galeriden seç.',true)
+ }
+};
+$('cameraShutter').onclick=()=>{
+ const video=$('cameraPhotoVideo');if(!cameraStream||!video.videoWidth)return;
+ const canvas=document.createElement('canvas');const scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+ const generation=sessionGeneration,job=++previewJob;photoPreparing=true;$('saveNote').disabled=true;stopCamera();canvas.toBlob(blob=>{if(generation!==sessionGeneration||job!==previewJob||!token)return;if(!blob){photoPreparing=false;$('saveNote').disabled=saving;memoryStatus('Fotoğraf çekilemedi. Tekrar dene.',true);return}preparePhoto(new File([blob],'kamera.jpg',{type:'image/jpeg'}))},'image/jpeg',.9);
+};
+window.addEventListener('pagehide',stopCamera);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cameraStream)stopCamera()});
+new MutationObserver(()=>{if(!$('memories').classList.contains('active'))stopCamera()}).observe($('memories'),{attributes:true,attributeFilter:['class']});
+document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.tab!=='memories')stopCamera()}));
+window.addEventListener('hashchange',()=>{if(location.hash!=='#memories')stopCamera()});
 function readImage(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(url);resolve(im)};im.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Fotoğraf okunamadı. JPG, PNG veya WEBP kullan.'))};im.src=url})}
 async function compressedPhoto(file){
  if(!file.type.startsWith('image/')||file.size>20*1024*1024)throw Error('En fazla 20 MB boyutunda bir fotoğraf seç.');
@@ -39,12 +72,13 @@ async function compressedPhoto(file){
  }
  throw Error('Fotoğraf sıkıştırılamadı; daha küçük bir fotoğraf seç.');
 }
-$('notePhoto').addEventListener('change',async e=>{
- const file=e.target.files[0];if(!file)return;const job=++previewJob;photoData='';$('photoPreview').hidden=true;$('saveNote').disabled=true;memoryStatus('Fotoğraf hazırlanıyor…');
+async function preparePhoto(file){
+ if(!file||!token||saving)return;const job=++previewJob;photoPreparing=true;photoData='';setPhotoSources(false);stopCamera();$('photoPreview').hidden=true;$('saveNote').disabled=true;memoryStatus('Fotoğraf hazırlanıyor…');
  try{const data=await compressedPhoto(file);if(job!==previewJob)return;photoData=data;$('photoPreviewImg').src=data;$('photoPreview').hidden=false;memoryStatus('Fotoğraf paylaşılmaya hazır.')}
  catch(error){if(job===previewJob){clearPhoto();memoryStatus(error.message,true)}}
- finally{if(job===previewJob||!photoData)$('saveNote').disabled=saving}
-});
+ finally{if(job===previewJob){photoPreparing=false;$('saveNote').disabled=saving}}
+}
+for(const id of ['notePhoto','noteCamera'])$(id).addEventListener('change',e=>{const file=e.target.files?.[0];if(file)preparePhoto(file)});
 function formatDate(date){return new Date(date).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})}
 async function showPhoto(n,placeholder){
  const generation=sessionGeneration;try{let url=photoCache.get(n.id);if(!url){const res=await request('/photos/'+n.id),blob=await res.blob();if(!token||generation!==sessionGeneration)return;url=URL.createObjectURL(blob);const existing=photoCache.get(n.id);if(existing){URL.revokeObjectURL(url);url=existing}else photoCache.set(n.id,url)}
@@ -76,7 +110,7 @@ async function loadNotes(more=false,quiet=false){
 }
 $('refreshNotes').onclick=()=>loadNotes();$('moreNotes').onclick=()=>loadNotes(true);
 $('memoryForm').addEventListener('submit',async e=>{
- e.preventDefault();if(!token||saving)return;const author=new FormData(e.target).get('author'),text=$('noteInput').value.trim();
+ e.preventDefault();if(!token||saving||photoPreparing)return;const author=new FormData(e.target).get('author'),text=$('noteInput').value.trim();
  if(!author){memoryStatus('Anıyı yazan kişiyi seç.',true);return}
  if(!text&&!photoData){memoryStatus('Bir anı yaz veya fotoğraf ekle.',true);$('noteInput').focus();return}
  const generation=sessionGeneration;saving=true;$('saveNote').disabled=true;memoryStatus('Anın paylaşılıyor…');
