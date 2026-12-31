@@ -284,3 +284,9 @@ body.locked>.topbar,body.locked>main,body.locked>.modal{display:none!important}
 @media(max-width:405px){.topbar nav{gap:1px}.nav-btn{font-size:12px;padding:9px 4px;white-space:nowrap}.calendar-editor,.calendar-events{padding:15px}.calendar-hero{padding:19px 14px}.event-form-actions{grid-template-columns:1fr}.event-card{padding:13px}.today-letter{gap:8px;padding:10px}.today-letter small{display:none}.today-letter button{white-space:normal;padding:7px 9px}}
 @media(prefers-reduced-motion:reduce){.calendar-art span{animation:none}}
 .occasion-btn{max-width:min(260px,100%);min-width:0;text-align:left}.occasion-btn span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+/* The two devices share the same aquarium state; honest live connection status. */
+.tank-sync-status{display:flex;align-items:center;justify-content:center;gap:7px;padding:5px 8px;font-size:12px;font-weight:550;color:#b8d2c7;line-height:1.35;text-align:center;max-width:250px}
+.tank-sync-status i{width:7px;height:7px;border-radius:50%;background:#e7c88b;flex:none;box-shadow:0 0 8px #e7c88b66}
+.tank-sync-status[data-status=online] i{background:#91e2ac;box-shadow:0 0 8px #91e2ac88}
+.tank-sync-status[data-status=offline]{color:#f0d2ac}.tank-sync-status[data-status=offline] i{background:#e9b26d;box-shadow:none}
