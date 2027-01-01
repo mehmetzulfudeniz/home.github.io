@@ -308,3 +308,52 @@ button.photo-picker:hover,button.photo-picker[aria-expanded=true]{border-color:#
 #cameraCancel{background:#183b41;border:1px solid #547d77;color:#dbe9e4;border-radius:10px;padding:10px 16px;cursor:pointer;font:inherit}
 #cameraPhotoStatus{color:#bdd1c9;font-size:13px;line-height:1.45;margin:0}
 @media(max-width:360px){.photo-sources:not([hidden]){grid-template-columns:1fr}}
+
+/* A smaller, more intimate pair. Subtle hand-lettered names instead of heavy name badges. */
+#aquarium .fish{width:clamp(110px,20.5%,194px);max-width:194px;left:0;top:0;will-change:transform;transform-origin:50% 50%}
+#aquarium .fish img,#aquarium .fish canvas{will-change:auto;filter:drop-shadow(0 3px 3px #081b2840)}
+#aquarium .fish>.fish-caption{bottom:1px;left:50%;transform:translateX(-50%);font-family:Georgia,'Times New Roman',serif;font-size:13px;line-height:1.25;font-style:italic;font-weight:500;letter-spacing:.1px;color:#fff3ee;padding:2px 6px;border:0;border-radius:8px;background:linear-gradient(90deg,transparent,#08252b73 30%,#08252b73 70%,transparent);box-shadow:none;text-shadow:0 1px 2px #06232b,0 1px 5px #06232b;opacity:.9;white-space:nowrap;pointer-events:none}
+#aquarium #fish1>.fish-caption{color:#ffe3ed}#aquarium #fish0>.fish-caption{color:#fff0d1}
+#aquarium.romance-night .fish>.fish-caption{background:linear-gradient(90deg,transparent,#151a3673 30%,#151a3673 70%,transparent)}
+#aquarium .fish:hover>.fish-caption,#aquarium .fish:active>.fish-caption{opacity:1}
+#aquarium .fish:focus-visible>.fish-caption{outline:1px solid #ffe4bb;outline-offset:2px;opacity:1}
+#aquarium .fish.fish-hugging>.fish-caption,#aquarium .fish.fish-eating>.fish-caption,#aquarium .fish.fish-resting>.fish-caption,#aquarium .fish.fish-waiting>.fish-caption{background:linear-gradient(90deg,transparent,#10232d70 30%,#10232d70 70%,transparent);box-shadow:none}
+.water-flash{position:absolute;inset:0;z-index:9;pointer-events:none;background:#b6ffff;opacity:0;border-radius:inherit}
+@media(max-width:600px){#aquarium .fish{width:35.5%;max-width:153px;min-width:0}#aquarium .fish>.fish-caption{font-size:12px;bottom:-1px;padding:2px 4px}}
+.graphics-control{display:grid;grid-template-columns:auto;gap:4px;min-width:146px;flex:0 0 auto;text-align:right}
+.graphics-control label{font-size:12px;color:#c5d9d1}
+.graphics-control select{color:#e6f3ea;border:1px solid #527d74;background:#112e34;border-radius:10px;padding:7px 11px;min-height:37px;font:inherit;font-size:13px}
+.graphics-control small{color:#a1bfb5;font-size:11px}
+@media(max-width:480px){#themes .section-head{align-items:flex-start;gap:10px}.graphics-control{min-width:114px}.graphics-control select{max-width:125px;padding:6px;font-size:12px}}
+/* Never spend GPU time on a hidden aquarium. */
+#aquarium[data-stage-running="false"] *,#aquarium[data-stage-running="false"] *::before,#aquarium[data-stage-running="false"] *::after{animation-play-state:paused!important}
+.magic-burst span{animation-delay:calc(var(--delay,0s) + var(--burst-age,0s));will-change:auto}
+.magic-burst .magic-halo,.magic-burst .magic-ring,.magic-burst .magic-central-heart{animation-delay:var(--burst-age,0s)}
+/* Automatic/low-load rendering retains the actual choreography and key effects. */
+body[data-graphics="balanced"] .topbar,body[data-graphics="lite"] .topbar,body[data-graphics="minimal"] .topbar,
+body[data-graphics="balanced"] .gate-card,body[data-graphics="lite"] .gate-card,body[data-graphics="minimal"] .gate-card,
+body[data-graphics="balanced"] .stage-title,body[data-graphics="lite"] .stage-title,body[data-graphics="minimal"] .stage-title,
+body[data-graphics="balanced"] .stage-meta,body[data-graphics="lite"] .stage-meta,body[data-graphics="minimal"] .stage-meta,
+body[data-graphics="balanced"] .dance-button,body[data-graphics="lite"] .dance-button,body[data-graphics="minimal"] .dance-button,
+body[data-graphics="balanced"] .modal,body[data-graphics="lite"] .modal,body[data-graphics="minimal"] .modal{backdrop-filter:none;-webkit-backdrop-filter:none}
+body[data-graphics="balanced"] #bubbles>.bubble:nth-child(n+13),body[data-graphics="lite"] #bubbles>.bubble:nth-child(n+7),body[data-graphics="minimal"] #bubbles>.bubble:nth-child(n+4){display:none}
+body[data-graphics="balanced"] #nightStars>.night-star:nth-child(n+19),body[data-graphics="lite"] #nightStars>.night-star:nth-child(n+11),body[data-graphics="minimal"] #nightStars>.night-star:nth-child(n+7){display:none}
+body[data-graphics="balanced"] #nightFloat>.night-heart:nth-child(n+5),body[data-graphics="lite"] #nightFloat>.night-heart:nth-child(n+3),body[data-graphics="minimal"] #nightFloat>.night-heart{display:none}
+body:not([data-graphics="full"]) .light-ray,body:not([data-graphics="full"]) .moon-shimmer,body:not([data-graphics="full"]) .night-aurora{animation:none;mix-blend-mode:normal;filter:none}
+body[data-graphics="lite"] .night-aurora,body[data-graphics="minimal"] .night-aurora,body[data-graphics="lite"] .shooting-star,body[data-graphics="minimal"] .shooting-star{display:none}
+body[data-graphics="lite"] .night-star,body[data-graphics="minimal"] .night-star{animation:none;opacity:.7;box-shadow:0 0 3px #e7c8fb}
+body[data-graphics="lite"] .night-heart,body[data-graphics="minimal"] .night-heart{filter:none;text-shadow:0 1px 3px #ca7fa0}
+body:not([data-graphics="full"]) .magic-burst .magic-central-heart,body:not([data-graphics="full"]) .magic-burst .magic-mini-heart{filter:none;-webkit-text-fill-color:currentColor;background:none;text-shadow:0 1px 3px #fadcdf}
+body:not([data-graphics="full"]) .magic-burst .magic-halo{mix-blend-mode:normal;width:100px;height:100px}
+body:not([data-graphics="full"]) .magic-burst .magic-ring{box-shadow:none}
+body:not([data-graphics="full"]) .fish.fish-loved canvas,body:not([data-graphics="full"]) .fish.fish-loved img{animation:none;filter:none}
+body[data-graphics="lite"] .gift-orbit,body[data-graphics="minimal"] .gift-orbit,body[data-graphics="lite"] .dream-halo,body[data-graphics="minimal"] .dream-halo,body[data-graphics="lite"] .hug-aura i,body[data-graphics="minimal"] .hug-aura i{box-shadow:none;filter:none}
+body[data-graphics="lite"] .gift-orbit-two,body[data-graphics="minimal"] .gift-orbit-two,body[data-graphics="lite"] .occasion-halo,body[data-graphics="minimal"] .occasion-halo{display:none}
+body[data-graphics="lite"] #aquarium .glass,body[data-graphics="minimal"] #aquarium .glass{box-shadow:inset 2px 3px 9px #d2fcff35,inset -3px -5px 12px #02192080}
+body[data-graphics="lite"] .scene-bg,body[data-graphics="minimal"] .scene-bg{transition:none}
+body[data-graphics="lite"] .gate-light,body[data-graphics="minimal"] .gate-light{animation:none}
+body[data-graphics="minimal"] .light-ray,body[data-graphics="minimal"] .moon-shimmer{display:none}
+@supports(content-visibility:auto){#themes,#care{content-visibility:auto;contain-intrinsic-size:auto 450px}}
+
+/* Keep the still-image fallback in the same footprint while the sprite loads. */
+#aquarium .fish:not(.rendered) canvas{display:none}

@@ -5,6 +5,57 @@ let state=fresh();try{const saved=JSON.parse(localStorage.getItem(key));if(saved
 const themes={emerald:'Zümrüt bahçesi',rose:'Pembe rüya',moon:'Ay ışığı',sunset:'Altın saat'};
 if(!themes[state.theme])state.theme='emerald';
 const aquarium=$('aquarium'), reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Graphics are local to each phone. All tank actions and choreography still use the shared clock.
+const graphicsProfiles={
+ full:{fps:60,bodyFps:20,waterFps:26,scale:1.25,maxPixels:560000,trailStep:72,trailMax:210,segments:6,glow:true,bursts:5,hearts:13,sparks:14},
+ balanced:{fps:30,bodyFps:15,waterFps:15,scale:.9,maxPixels:260000,trailStep:115,trailMax:132,segments:4,glow:false,bursts:3,hearts:8,sparks:6},
+ lite:{fps:24,bodyFps:12,waterFps:12,scale:.65,maxPixels:150000,trailStep:165,trailMax:95,segments:3,glow:false,bursts:2,hearts:5,sparks:3},
+ minimal:{fps:18,bodyFps:9,waterFps:9,scale:.55,maxPixels:105000,trailStep:230,trailMax:68,segments:2,glow:false,bursts:2,hearts:3,sparks:1}
+};
+const graphicsOrder=['full','balanced','lite','minimal'], graphicsLabels={full:'Yüksek',balanced:'Dengeli',lite:'Akıcı',minimal:'Hafif'};
+const detectedGraphics=()=>{const cores=navigator.hardwareConcurrency||4,mem=navigator.deviceMemory||4;
+ if(reduceMotion||navigator.connection?.saveData||mem<=2||cores<=4)return 'lite';
+ return mem<=4||matchMedia('(pointer: coarse)').matches?'balanced':'full';
+};
+let graphicsPreference='auto';try{const v=localStorage.getItem('aquarium-graphics-v1');if(['auto','lite','full'].includes(v))graphicsPreference=v}catch{}
+let autoGraphics=detectedGraphics(),graphicsTier=graphicsPreference==='auto'?autoGraphics:graphicsPreference,graphics=graphicsProfiles[graphicsTier];
+let rafId=0,stageInView=true,stageRunning=false,nextFrameAt=0,rafPrevious=0,perfWindowStart=0,perfSamples=0,perfSlow=0,perfDrawCount=0,perfWork=0,perfFloorAt=0;
+document.body.dataset.graphics=graphicsTier;aquarium.dataset.graphics=graphicsTier;aquarium.dataset.stageRunning='false';
+function updateGraphicsLabel(){
+ const select=$('graphicsMode'),status=$('graphicsModeStatus');
+ if(select&&select.value!==graphicsPreference)select.value=graphicsPreference;
+ if(status)status.textContent=graphicsPreference==='auto'?'Otomatik · '+graphicsLabels[graphicsTier]:graphicsLabels[graphicsTier]+' görünüm';
+}
+function setGraphicsTier(tier){
+ if(!graphicsProfiles[tier])return;
+ const changed=graphicsTier!==tier;graphicsTier=tier;graphics=graphicsProfiles[tier];
+ document.body.dataset.graphics=tier;aquarium.dataset.graphics=tier;updateGraphicsLabel();
+ if(changed){nextFrameAt=0;resizeStage();lastWaterDraw=0;lastTrailAt=0;perfWindowStart=0;perfFloorAt=performance.now();}
+}
+function graphicsChoice(value){
+ if(!['auto','lite','full'].includes(value))return;
+ graphicsPreference=value;
+ try{localStorage.setItem('aquarium-graphics-v1',value)}catch{}
+ if(value==='auto')autoGraphics=detectedGraphics();
+ setGraphicsTier(value==='auto'?autoGraphics:value);
+}
+// Only degrade after sustained missed frames; no oscillation or graphics changes to shared state.
+function frameTelemetry(t,gap,work,didDraw){
+ if(!perfWindowStart){perfWindowStart=t;perfSamples=perfSlow=perfDrawCount=perfWork=0}
+ if(gap>0&&gap<1000){perfSamples++;if(gap>(graphicsTier==='full'?29:45))perfSlow++;}
+ if(didDraw){perfDrawCount++;perfWork+=work;}
+ const span=t-perfWindowStart;if(span<3200)return;
+ const observed=perfDrawCount*1000/Math.max(1,span);aquarium.dataset.renderFps=String(Math.round(observed));
+ if(graphicsPreference==='auto'&&t-perfFloorAt>4000&&perfSamples>=25&&perfDrawCount>=10){
+  const slowRate=perfSlow/perfSamples,averageWork=perfWork/perfDrawCount;
+  if(slowRate>.24||averageWork>1000/graphics.fps*.62||observed<graphics.fps*.65){
+   const index=graphicsOrder.indexOf(graphicsTier);if(index<graphicsOrder.length-1){autoGraphics=graphicsOrder[index+1];setGraphicsTier(autoGraphics)}
+  }
+ }
+ perfWindowStart=t;perfSamples=perfSlow=perfDrawCount=perfWork=0;
+}
+function pollDelay(){return $('home').classList.contains('active')?(stageInView?livePollMs:1800):2500;}
+
 function persist(){try{localStorage.setItem(key,JSON.stringify(state));}catch{}}
 let toastTimer;function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2800)}
 // The server, not any individual phone, owns the care state and aging clock.
@@ -25,10 +76,10 @@ function clockSample(serverTime,sent,received){
 const liveNow=(t=performance.now())=>t+(tankClockOffset??(Date.now()-performance.now()));
 function hashScene(id){let a=2166136261;for(const c of String(id))a=Math.imul(a^c.charCodeAt(0),16777619);return a>>>0}
 function seededRandom(id){let v=hashScene(id)||1;return ()=>{v^=v<<13;v^=v>>>17;v^=v<<5;return (v>>>0)/4294967296}}
+const automaticEntries=Object.entries(liveSceneMs),automaticTotal=automaticEntries.reduce((sum,[,duration])=>sum+duration,0);
 function automaticScene(now){
- const entries=Object.entries(liveSceneMs),total=entries.reduce((sum,[,duration])=>sum+duration,0);
- const cycle=Math.floor(now/total)*total;let start=cycle;
- for(const [kind,duration] of entries){if(now<start+duration)return {id:'auto:'+start,kind:'dance',value:kind,startAt:start,endAt:start+duration};start+=duration}
+ const cycle=Math.floor(now/automaticTotal)*automaticTotal;let start=cycle;
+ for(const [kind,duration] of automaticEntries){if(now<start+duration)return {id:'auto:'+start,kind:'dance',value:kind,startAt:start,endAt:start+duration};start+=duration}
 }
 function syncStatus(kind,text){
  const el=$('syncStatus');if(!el)return;if(el.dataset.status!==kind)el.dataset.status=kind;const label=el.querySelector('span');if(label.textContent!==text)label.textContent=text;
@@ -36,7 +87,7 @@ function syncStatus(kind,text){
 function tankSeedPayload(){
  const {notes,revision,events,receipts,...initial}=state;return initial;
 }
-function scheduleTank(delay=$('home').classList.contains('active')?livePollMs:2500){
+function scheduleTank(delay=pollDelay()){
  clearTimeout(tankTimer);if(tankAuth())tankTimer=setTimeout(runTankSync,delay);
 }
 function submitTank(type,value=null){
@@ -86,7 +137,7 @@ async function runTankSync(){
   failed=true;tankOnline=false;tankLastError++;
   syncStatus('offline',tankQueue.length?'Bağlantı bekleniyor · işlem sırada':'Bağlantı yok · son eşitlenen durum');
  }finally{
-  if(gen===tankGeneration){tankBusy=false;scheduleTank(failed?Math.min(12000,1200+800*tankLastError):tankQueue.length?0:$('home').classList.contains('active')?livePollMs:2500)}
+  if(gen===tankGeneration){tankBusy=false;scheduleTank(failed?Math.min(12000,1200+800*tankLastError):tankQueue.length?0:pollDelay())}
  }
 }
 function startTankSync(){
@@ -171,42 +222,84 @@ let fishPos=[
  {x:72,y:51,vx:-6.4,vy:0,face:-1,flip:-1,angle:0,depth:.99,phase:0,goal:{x:57,y:48},wander:0},
  {x:29,y:45,vx:6.4,vy:0,face:1,flip:1,angle:0,depth:.94,phase:2.6,goal:{x:43,y:46},wander:2.2}
 ];
-let specialUntil=0,mode='',target={x:50,y:46},activeFish=[0,1],lastFrame=performance.now(),lastDraw=0,lastGoal=performance.now(),goalInterval=4500,stageSize={w:900,h:500};
+let specialUntil=0,mode='',target={x:50,y:46},activeFish=[0,1],lastFrame=performance.now(),lastWaterDraw=0,lastGoal=performance.now(),goalInterval=4500,stageSize={w:900,h:500};
 const stageCan=$('waterFx'),stageCtx=stageCan.getContext('2d'),ripples=[],floating=[];
-const spriteW=360,spriteH=240,fishCanvases=[];
-const dims=()=>{let r=aquarium.getBoundingClientRect();if(r.width>10&&r.height>10){stageSize={w:r.width,h:r.height};let d=Math.min(2,devicePixelRatio||1);stageCan.width=Math.round(r.width*d);stageCan.height=Math.round(r.height*d);stageCtx.setTransform(d,0,0,d,0,0)}};
-new ResizeObserver(dims).observe(aquarium);dims();
+const fishNodes=[$('fish0'),$('fish1')],measuredFishWidth=[135,135],fishCanvases=[];
+const spriteW=240,spriteH=160,atlasFrames=12,atlasCols=4,atlasRows=3;
+let bakeScheduled=false,waterDirty=false,stageScale=1,lastCanvasW=0,lastCanvasH=0;
+function resizeStage(){
+ const w=aquarium.clientWidth,h=aquarium.clientHeight;if(w<=10||h<=10)return;
+ const newSize=w!==stageSize.w||h!==stageSize.h;stageSize={w,h};
+ for(let i=0;i<2;i++){const size=fishNodes[i].offsetWidth;if(size>0)measuredFishWidth[i]=size;}
+ const d=Math.min(devicePixelRatio||1,graphics.scale,Math.sqrt(graphics.maxPixels/(w*h)));
+ const cw=Math.max(1,Math.round(w*d)),ch=Math.max(1,Math.round(h*d));
+ if(cw!==lastCanvasW||ch!==lastCanvasH){stageCan.width=cw;stageCan.height=ch;lastCanvasW=cw;lastCanvasH=ch;stageScale=d;stageCtx?.setTransform(d,0,0,d,0,0);waterDirty=false;}
+ if(newSize){visualKey='';danceTrails.forEach(tr=>tr.splice(0));}
+}
+if('ResizeObserver' in window)new ResizeObserver(resizeStage).observe(aquarium);
+else window.addEventListener('resize',resizeStage,{passive:true});
 [0,1].forEach(i=>{
- const node=$('fish'+i),img=node.querySelector('img'),c=document.createElement('canvas');c.width=spriteW;c.height=spriteH;c.setAttribute('aria-hidden','true');node.insertBefore(c,img.nextSibling);
+ const node=fishNodes[i],img=node.querySelector('img'),c=document.createElement('canvas');c.width=spriteW;c.height=spriteH;c.setAttribute('aria-hidden','true');node.insertBefore(c,img.nextSibling);
  const cx=c.getContext('2d',{alpha:true});const source=document.createElement('canvas');source.width=spriteW;source.height=spriteH;const sx=source.getContext('2d');
- const data={node,img,c,cx,source,ready:false,orig:i===0?1:-1};fishCanvases.push(data);
- function prepare(){if(!img.naturalWidth)return;sx.clearRect(0,0,spriteW,spriteH);const scale=Math.min(spriteW/img.naturalWidth,spriteH/img.naturalHeight)*.96,w=img.naturalWidth*scale,h=img.naturalHeight*scale;sx.drawImage(img,(spriteW-w)/2,(spriteH-h)/2,w,h);data.ready=true;node.classList.add('rendered')}
+ const data={node,img,c,cx,source,ready:false,orig:i===0?1:-1,atlas:null,atlasCtx:null,built:0,cacheReady:false,lastIndex:-99,lastBody:0,pose:''};
+ fishCanvases.push(data);
+ function prepare(){
+  if(!img.naturalWidth||!sx||!cx)return;
+  const scale=Math.min(spriteW/img.naturalWidth,spriteH/img.naturalHeight)*.96,w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+  sx.clearRect(0,0,spriteW,spriteH);sx.drawImage(img,(spriteW-w)/2,(spriteH-h)/2,w,h);
+  cx.clearRect(0,0,spriteW,spriteH);cx.drawImage(source,0,0);data.ready=true;data.lastIndex=-1;node.classList.add('rendered');queueSpriteBake();
+ }
  if(img.complete)prepare();else img.addEventListener('load',prepare,{once:true});
 });
-// Change direction with a short body roll, a flexible tail, fin beat and variable glide.
-function drawFish(f,i,t){
- const d=fishCanvases[i];if(!d.ready)return;
- const cx=d.cx,speed=Math.hypot(f.vx*stageSize.w/100,f.vy*stageSize.h/100),sw=6,resting=!mode&&socialMode==='sleep'&&sleepPair?.settled;
- const embracing=!mode&&socialMode==='hug'&&hugPair?.settled;
- const amp=reduceMotion?0:resting?.85:embracing?1.7:2.0+Math.min(8,speed*.065);
- const tm=t*.001,yaw=f.yaw??(f.face===1?0:Math.PI),profile=Math.cos(yaw),roll=Math.sin(yaw);
- cx.clearRect(0,0,spriteW,spriteH);
- // Tail undulation begins near the body and travels outward; head stays almost rigid.
- for(let x=0;x<spriteW;x+=sw){
-  const u=x/spriteW,tail=d.orig===1?1-u:u,influence=Math.pow(clamp((tail-.20)/.80,0,1),1.7);
-  const tailWave=Math.sin(f.phase-tail*4.7)*amp*influence,finWave=Math.sin(f.phase*1.29-tail*2.3)*(.35+influence*.95);
-  const wave=reduceMotion?0:tailWave+finWave;
-  const h=spriteH*(1+Math.sin(f.phase-tail*4.2)*influence*.021+Math.sin(tm*2.2+i)*.003);
-  const slice=Math.min(sw+1,spriteW-x);cx.drawImage(d.source,x,0,slice,spriteH,x,(spriteH-h)/2+wave,slice,h);
+// Paint each of the twelve deformed tail poses once, in small idle tasks, not on every animation frame.
+function bakeSpriteFrame(d){
+ if(!d.atlas){d.atlas=document.createElement('canvas');d.atlas.width=spriteW*atlasCols;d.atlas.height=spriteH*atlasRows;d.atlasCtx=d.atlas.getContext('2d',{alpha:true});}
+ const ctx=d.atlasCtx;if(!ctx){d.cacheReady=false;d.built=atlasFrames;return}
+ const index=d.built,ox=index%atlasCols*spriteW,oy=Math.floor(index/atlasCols)*spriteH,phase=index/atlasFrames*Math.PI*2,sw=12;
+ ctx.save();ctx.beginPath();ctx.rect(ox,oy,spriteW,spriteH);ctx.clip();
+ for(let x=0;x<spriteW;x+=sw){const tail=d.orig===1?1-x/spriteW:x/spriteW,influence=Math.pow(clamp((tail-.20)/.80,0,1),1.7);
+  const wave=Math.sin(phase-tail*4.7)*4.8*influence+Math.sin(phase-tail*2.3)*(.22+influence*.52);
+  const h=spriteH*(1+Math.sin(phase-tail*4.2)*influence*.019),slice=Math.min(sw+1,spriteW-x);
+  ctx.drawImage(d.source,x,0,slice,spriteH,ox+x,oy+(spriteH-h)/2+wave,slice,h);
  }
- // A timed 3-D style yaw passes through a narrow frontal view rather than snapping the sprite.
- const mirror=(Math.abs(profile)<.16?.16*(profile<0?-1:1):profile)*d.orig;
- d.c.style.transform='rotate('+(f.angle+roll*3.1).toFixed(2)+'deg) scaleX('+mirror.toFixed(3)+') scaleY('+(1+Math.sin(tm*2.1+i)*.007+Math.abs(roll)*.025).toFixed(3)+')';
+ ctx.restore();d.built++;if(d.built>=atlasFrames){d.cacheReady=true;d.lastIndex=-99;}
 }
-function ripple(x,y){ripples.push({x,y,created:performance.now()});if(ripples.length>12)ripples.shift()}
-function pose(){fishPos.forEach((f,i)=>{let node=$('fish'+i);node.style.left=f.x+'%';node.style.top=f.y+'%';node.style.transform='translate(-50%,-50%) scale('+f.depth.toFixed(3)+')';node.style.zIndex=String(f.y>fishPos[1-i].y?7:6)})}
+function queueSpriteBake(){
+ if(bakeScheduled||!stageRunning||reduceMotion||!fishCanvases.some(d=>d.ready&&d.built<atlasFrames))return;
+ bakeScheduled=true;
+ const run=()=>{bakeScheduled=false;if(!stageRunning)return;const d=fishCanvases.find(x=>x.ready&&x.built<atlasFrames);if(d)bakeSpriteFrame(d);queueSpriteBake()};
+ if('requestIdleCallback' in window)window.requestIdleCallback(run,{timeout:220});else setTimeout(run,48);
+}
+// A single cached image copy per body pose; GPU transforms handle movement/turns.
+function drawFish(f,i,t){
+ const d=fishCanvases[i],node=d.ready?d.c:d.img;
+ const resting=!mode&&socialMode==='sleep'&&sleepPair?.settled,embracing=!mode&&socialMode==='hug'&&hugPair?.settled;
+ const tm=t*.001,yaw=f.yaw??(f.face===1?0:Math.PI),profile=Math.cos(yaw),roll=Math.sin(yaw);
+ if(d.ready&&t-d.lastBody>=1000/graphics.bodyFps){
+  const phase=(f.phase%(Math.PI*2)+Math.PI*2)%(Math.PI*2),index=d.cacheReady&&!resting&&!reduceMotion?Math.floor(phase/(Math.PI*2)*atlasFrames)%atlasFrames:-1;
+  if(d.lastIndex!==index){
+   d.cx.clearRect(0,0,spriteW,spriteH);
+   if(index<0)d.cx.drawImage(d.source,0,0);else d.cx.drawImage(d.atlas,index%atlasCols*spriteW,Math.floor(index/atlasCols)*spriteH,spriteW,spriteH,0,0,spriteW,spriteH);
+   d.lastIndex=index;
+  }
+  d.lastBody=t;
+ }
+ const mirror=(Math.abs(profile)<.16?.16*(profile<0?-1:1):profile)*d.orig;
+ const breath=reduceMotion?0:Math.sin(tm*(resting?1.5:2.1)+i)*(resting?.009:embracing?.008:.012);
+ const transform='rotate('+(f.angle+roll*3.1).toFixed(2)+'deg) scaleX('+mirror.toFixed(3)+') scaleY('+(1+breath+Math.abs(roll)*.025).toFixed(3)+')';
+ if(d.pose!==transform){node.style.transform=transform;d.pose=transform;}
+}
+function ripple(x,y){if(reduceMotion)return;ripples.push({x,y,created:performance.now()});if(ripples.length>(graphicsTier==='full'?8:4))ripples.shift()}
+function pose(){fishPos.forEach((f,i)=>{const node=fishNodes[i],x=f.x*stageSize.w/100,y=f.y*stageSize.h/100;
+ const transform='translate3d('+x.toFixed(2)+'px,'+y.toFixed(2)+'px,0) translate(-50%,-50%) scale('+f.depth.toFixed(3)+')';
+ if(node.style.transform!==transform)node.style.transform=transform;const z=String(f.y>fishPos[1-i].y?7:6);if(node.style.zIndex!==z)node.style.zIndex=z;
+})}
 function chooseGoal(f,i){const onward=f.x<48?1:-1;f.goal={x:clamp(f.x+onward*(22+Math.random()*30),20,80),y:32+Math.random()*34};f.wander=Math.random()*Math.PI*2}
-function drawWater(t){if(!stageCtx||reduceMotion)return;const {w,h}=stageSize;stageCtx.clearRect(0,0,w,h);drawDanceTrails(t,w,h);
+function drawWater(t){
+ if(!stageCtx||reduceMotion)return;const {w,h}=stageSize;
+ const hasEffects=ripples.length||floating.length||danceTrails.some(tr=>tr.length>1);
+ if(!hasEffects&&!waterDirty)return;stageCtx.clearRect(0,0,w,h);waterDirty=!!hasEffects;
+ if(!hasEffects)return;drawDanceTrails(t,w,h);
  for(let j=ripples.length-1;j>=0;j--){const r=ripples[j],p=(t-r.created)/1300;if(p>=1){ripples.splice(j,1);continue}stageCtx.strokeStyle='rgba(199,246,249,'+(.35*(1-p))+')';stageCtx.lineWidth=1.4;stageCtx.beginPath();stageCtx.ellipse(r.x*w,r.y*h,10+75*p,4+35*p,0,0,Math.PI*2);stageCtx.stroke();}
  for(let j=floating.length-1;j>=0;j--){const f=floating[j],dt=(t-f.start)/1000;if(dt>f.life){floating.splice(j,1);continue}const x=f.x+Math.sin(dt*2+f.phase)*7,y=f.y-dt*15,size=f.size*(1+dt*.12);stageCtx.strokeStyle='rgba(222,253,252,'+(.42*(1-dt/f.life))+')';stageCtx.lineWidth=.8;stageCtx.beginPath();stageCtx.arc(x,y,size,0,Math.PI*2);stageCtx.stroke();}
 }
@@ -222,20 +315,24 @@ let occasionReadyAt=0,lastOccasionCheck=-Infinity,occasionCooldownUntil=0,suspen
 let celebratedKeys=new Set();
 try{const old=localStorage.getItem('bal-prens-occasion-v1');if(old)celebratedKeys.add(old);const saved=JSON.parse(localStorage.getItem('bal-prens-occasion-v2')||'[]');if(Array.isArray(saved))for(const key of saved.slice(-200))if(typeof key==='string')celebratedKeys.add(key)}catch{}
 const fishName=i=>i===1?'Bal Kız':'Küçük Prens';
+const loveGlowTimers=[0,0],nibbleTimers=[0,0];
+function glowFish(i,ms=1400){const el=fishNodes[i];clearTimeout(loveGlowTimers[i]);el.classList.add('fish-loved');loveGlowTimers[i]=setTimeout(()=>el.classList.remove('fish-loved'),ms)}
+function nibbleFish(i){const el=fishNodes[i];clearTimeout(nibbleTimers[i]);el.classList.add('fish-nibble');nibbleTimers[i]=setTimeout(()=>el.classList.remove('fish-nibble'),220)}
+
 const pixelDistance=(a,b)=>Math.hypot((a.x-b.x)*stageSize.w/100,(a.y-b.y)*stageSize.h/100);
 function activityCaption(c){specialCaption=c;const el=$('fishMood');if(el.textContent!==c)el.textContent=c}
 function trackGoal(x,y,face){return {x,y,face,track:true,vx:0,vy:0}}
-function fishWidth(i){return $('fish'+i)?.offsetWidth||Math.min(stageSize.w<530?stageSize.w*.42:stageSize.w*.24,225)}
+function fishWidth(i){return measuredFishWidth[i]||Math.min(stageSize.w<530?stageSize.w*.35:stageSize.w*.205,194)}
 function noseOffset(i){return fishWidth(i)*fishPos[i].depth*(i===0?.414:.451)}
 function nosePoint(i){const f=fishPos[i];return {x:f.x+f.face*noseOffset(i)/stageSize.w*100,y:f.y+1.2}}
-function positionEffect(el,x,y){if(!el)return;el.style.left=x+'%';el.style.top=y+'%'}
+function positionEffect(el,x,y){if(!el)return;const l=x.toFixed(2)+'%',r=y.toFixed(2)+'%';if(el.style.left!==l)el.style.left=l;if(el.style.top!==r)el.style.top=r}
 function hidePairEffects(){
  for(const id of ['sleepDream','loveGift','hugAura','occasionMagic']){const el=$(id);if(el)el.hidden=true}
  [0,1].forEach(i=>$('fish'+i).classList.remove('fish-resting','fish-hugging'));sleepPair=null;hugPair=null;gift=null;celebration=null;specialCaption='';
 }
 function startHug(t){
  const left=sharedScene?1:fishPos[1].x<=fishPos[0].x?1:0,w=stageSize.w,h=stageSize.h;
- const gap=Math.max(76,Math.min(getKissDistance()*.79,fishWidth(0)*.80)),vertical=Math.max(14,Math.min(36,fishWidth(0)*.17));
+ const gap=Math.max(59,Math.min(getKissDistance()*.79,fishWidth(0)*.80)),vertical=Math.max(14,Math.min(36,fishWidth(0)*.17));
  hugPair={left,settled:false,at:0,goals:[0,1].map(i=>({x:50+(i===left?-1:1)*gap/w*50,y:48+(i===left?-1:1)*vertical/h*50,face:i===left?1:-1,pitch:8}))};
  activityCaption(isRomanticNight()?'Ay ışığında birbirlerine yaklaşıyorlar…':'Birbirlerine sarılmak için yaklaşıyorlar…');
 }
@@ -353,15 +450,14 @@ function orbitCurve(theta){
 }
 function heartCurve(theta){
  // A standard geometric heart: each fish completes one full curve, half a lap apart.
- const separation=Math.max(73,Math.min(145,stageSize.w*.17));
+ const separation=Math.max(62,Math.min(123,stageSize.w*.15));
  const radius=Math.min(stageSize.w*.31,Math.max(stageSize.h*.31,separation*1.30));
  const h=13*Math.cos(theta)-5*Math.cos(2*theta)-2*Math.cos(3*theta)-Math.cos(4*theta);
  return {x:50+radius/stageSize.w*100*Math.sin(theta)**3,y:51-(h+2.5)*1.40};
 }
 function getKissDistance(){
  // Sprite noses sit just inside the visible canvas; estimate their actual mouth-to-center offsets.
- const width=i=>$('fish'+i)?.offsetWidth||Math.min(stageSize.w<530?stageSize.w*.42:stageSize.w*.24,225);
- return width(0)*fishPos[0].depth*.414+width(1)*fishPos[1].depth*.451+2;
+ return fishWidth(0)*fishPos[0].depth*.414+fishWidth(1)*fishPos[1].depth*.451+2;
 }
 function nextSocial(){return socialMode==='celebrate'?(celebration?.animation&&socialOrder.includes(celebration.animation)?celebration.animation:'hug'):socialOrder[(socialOrder.indexOf(socialMode)+1)%socialOrder.length]}
 function startSocial(t,which='kiss',occasion=null){
@@ -421,12 +517,12 @@ function socialGoals(t){
  return [0,1].map(i=>i===leader?lead.goal:goal);
 }
 function sampleDanceTrail(t){
- if(reduceMotion||t-lastTrailAt<52||socialMode==='heart'&&t-socialStart<curveEntry)return;lastTrailAt=t;
- const active=mode===''&&!['sleep','hug','celebrate'].includes(socialMode)&&(socialMode==='heart'||socialMode==='orbit'||isRomanticNight());
+ if(reduceMotion||t-lastTrailAt<graphics.trailStep||socialMode==='heart'&&t-socialStart<curveEntry)return;lastTrailAt=t;
+ const active=mode===''&&!['sleep','hug','celebrate'].includes(socialMode)&&(socialMode==='heart'||socialMode==='orbit'||(graphicsTier==='full'&&isRomanticNight()));
  danceTrails.forEach((trail,i)=>{
   if(active)trail.push({x:fishPos[i].x,y:fishPos[i].y,t,heart:socialMode==='heart'});
   const lifetime=socialMode==='heart'?curveDuration+1800:isRomanticNight()?6800:3600;
-  while(trail.length&&(trail.length>370||t-trail[0].t>lifetime))trail.shift();
+  while(trail.length&&(trail.length>graphics.trailMax||t-trail[0].t>lifetime))trail.shift();
  });
 }
 function drawDanceTrails(t,w,h){
@@ -436,16 +532,16 @@ function drawDanceTrails(t,w,h){
   const lifetime=long?curveDuration+1800:night?6800:3600;
   stageCtx.save();stageCtx.lineCap='round';stageCtx.lineJoin='round';
   // Draw the oldest tail gently fading, keeping the real heart contour visible for a full lap.
-  for(let segment=0;segment<7;segment++){
-   const a=Math.floor(segment*(points.length-1)/7),b=Math.max(a+1,Math.floor((segment+1)*(points.length-1)/7));if(b>=points.length)continue;
+  const segments=graphics.segments;for(let segment=0;segment<segments;segment++){
+   const a=Math.floor(segment*(points.length-1)/segments),b=Math.max(a+1,Math.floor((segment+1)*(points.length-1)/segments));if(b>=points.length)continue;
    const alpha=clamp(1-(t-points[a].t)/lifetime,0,1)*(long?.75:.50);if(alpha<=.01)continue;
    stageCtx.beginPath();stageCtx.moveTo(points[a].x*w/100,points[a].y*h/100);
    for(let j=a+1;j<=b;j++)stageCtx.lineTo(points[j].x*w/100,points[j].y*h/100);
-   stageCtx.strokeStyle='rgba('+color+','+(alpha*.28)+')';stageCtx.lineWidth=night?11:7;stageCtx.shadowColor='rgba('+color+',0.75)';stageCtx.shadowBlur=night?16:9;stageCtx.stroke();
+   if(graphics.glow){stageCtx.strokeStyle='rgba('+color+','+(alpha*.28)+')';stageCtx.lineWidth=night?8:5;stageCtx.shadowColor='rgba('+color+',0.65)';stageCtx.shadowBlur=night?7:4;stageCtx.stroke();}
    stageCtx.shadowBlur=0;stageCtx.strokeStyle='rgba('+color+','+(alpha*.95)+')';stageCtx.lineWidth=night?2.4:1.8;stageCtx.stroke();
   }
   // Pinprick sparks travel along the wake, not the interface.
-  for(let j=6;j<points.length;j+=13){const p=points[j],a=clamp(1-(t-p.t)/lifetime,0,1)*(.48+.2*Math.sin(t*.003+j));if(a<=.01)continue;
+  if(graphics.glow)for(let j=9;j<points.length;j+=21){const p=points[j],a=clamp(1-(t-p.t)/lifetime,0,1)*(.48+.2*Math.sin(t*.003+j));if(a<=.01)continue;
    stageCtx.fillStyle='rgba('+color+','+a+')';stageCtx.beginPath();stageCtx.arc(p.x*w/100,p.y*h/100,night?1.9:1.3,0,Math.PI*2);stageCtx.fill();}
   stageCtx.restore();
  }
@@ -460,7 +556,7 @@ function finishDanceEffects(t){
   const a=fishPos[0],b=fishPos[1],gap=Math.abs(a.x-b.x)*stageSize.w/100,dy=Math.abs(a.y-b.y)*stageSize.h/100;
   if(sharedScene?t-socialStart>=3600:(gap<=kissGap+10&&gap>=kissGap-12&&dy<15&&a.face===(kissLeft===0?1:-1)&&b.face===(kissLeft===1?1:-1))){
    kissShown=true;lastAutoHeart=t;if(!sharedScene||t-socialStart<7100)hearts((a.x+b.x)/2,(a.y+b.y)/2-4,10,'kiss',sharedScene?seededRandom(sharedScene.id+':kiss'):Math.random,sharedScene?Math.max(0,t-socialStart-3600):0);
-   [0,1].forEach(i=>{const el=$('fish'+i);el.classList.add('fish-loved');setTimeout(()=>el.classList.remove('fish-loved'),1700)});
+   [0,1].forEach(i=>{glowFish(i,1700)});
    $('fishMood').textContent=isRomanticNight()?'Ay ışığında bir öpücük. ♡':'Minik bir öpücük, kocaman bir sevgi. ♡';
   }
  }
@@ -471,7 +567,7 @@ function finishDanceEffects(t){
 // Keep both bodies distinct as they meet, overtake or turn. Work in real pixels.
 function keepFishApart(){
  const a=fishPos[0],b=fishPos[1],w=stageSize.w/100,h=stageSize.h/100;
- const spacing=!mode&&socialMode==='hug'?Math.max(68,Math.min(getKissDistance()*.72,stageSize.w*.145)):Math.max(73,Math.min(145,stageSize.w*.17));
+ const spacing=!mode&&socialMode==='hug'?Math.max(56,Math.min(getKissDistance()*.72,stageSize.w*.145)):Math.max(62,Math.min(123,stageSize.w*.15));
  for(let pass=0;pass<2;pass++){
   let dx=(a.x-b.x)*w,dy=(a.y-b.y)*h,d=Math.hypot(dx,dy);
   if(d>=spacing)break;
@@ -499,7 +595,7 @@ function nearbyLove(t){
  if(close&&!nearLast)nearSince=t;
  if(close&&t-lastAutoHeart>7500&&(!nearLast||t-nearSince>650)){
   lastAutoHeart=t;hearts((a.x+b.x)/2,(a.y+b.y)/2-5,6);
-  [0,1].forEach(i=>{const el=$('fish'+i);el.classList.add('fish-loved');setTimeout(()=>el.classList.remove('fish-loved'),1400)});
+  [0,1].forEach(i=>{glowFish(i,1400)});
  }
  nearLast=close;if(!close)nearSince=0;
 }
@@ -557,7 +653,7 @@ function updateMeal(t){
  }
  if(m.phase==='eating'){
   const beat=Math.floor((t-m.eatAt)/500);
-  if(beat!==m.lastNibble&&beat>=0&&beat<6){m.lastNibble=beat;m.ids.forEach(i=>{const n=nosePoint(i);ripple(n.x/100,n.y/100);const el=$('fish'+i);el.classList.remove('fish-nibble');void el.offsetWidth;el.classList.add('fish-nibble')})}
+  if(beat!==m.lastNibble&&beat>=0&&beat<6){m.lastNibble=beat;m.ids.forEach(i=>{const n=nosePoint(i);ripple(n.x/100,n.y/100);nibbleFish(i)})}
   if(t-m.eatAt>=3300){m.phase='finished';m.ids.forEach(i=>$('fish'+i).classList.remove('fish-eating','fish-nibble'));activityCaption(m.both?'Birlikte doyup birbirlerine gülümsediler. ♡':'Minik balığımız doydu.');if(!sharedScene)specialUntil=Math.min(specialUntil,t+1200)}
  }
 }
@@ -571,7 +667,26 @@ function resumeClock(t){
  if(meal){meal.start+=dt;if(meal.firstAt)meal.firstAt+=dt;if(meal.eatAt)meal.eatAt+=dt}
  lastGoal+=dt;nextBubble=t+800;nearSince=0;occasionReadyAt=0;danceTrails.forEach(tr=>tr.splice(0));
 }
-function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;if(document.hidden||document.body.classList.contains('locked')||!$('home').classList.contains('active')){if(!suspendedAt)suspendedAt=t;requestAnimationFrame(animate);return}
+function shouldRenderStage(){return !document.hidden&&!document.body.classList.contains('locked')&&$('home').classList.contains('active')&&stageInView}
+function refreshStageLoop(){
+ const wanted=shouldRenderStage();
+ if(wanted&&!stageRunning){
+  stageRunning=true;aquarium.dataset.stageRunning='true';resizeStage();lastFrame=performance.now();nextFrameAt=0;rafPrevious=0;perfWindowStart=0;lastWaterDraw=0;
+  if(!rafId)rafId=requestAnimationFrame(animate);queueSpriteBake();if(tankAuth())runTankSync();
+ }else if(!wanted&&stageRunning){
+  stageRunning=false;aquarium.dataset.stageRunning='false';if(rafId)cancelAnimationFrame(rafId);rafId=0;
+  if(!suspendedAt)suspendedAt=performance.now();
+  // Release transient graphics; a returning device resumes the authoritative scene and current phase.
+  ripples.length=0;floating.length=0;danceTrails.forEach(tr=>tr.splice(0));$('particles').replaceChildren();if(stageCtx)stageCtx.clearRect(0,0,stageSize.w,stageSize.h);waterDirty=false;
+ }
+}
+function animate(t){
+ rafId=0;if(!stageRunning||!shouldRenderStage()){refreshStageLoop();return}
+ const gap=rafPrevious?t-rafPrevious:0;rafPrevious=t;
+ const interval=1000/graphics.fps;
+ if(nextFrameAt&&t+.5<nextFrameAt){frameTelemetry(t,gap,0,false);rafId=requestAnimationFrame(animate);return}
+ nextFrameAt=nextFrameAt?Math.max(nextFrameAt+interval,t+interval*.25):t+interval;
+ const begin=performance.now(),elapsed=clamp((t-lastFrame)/1000,0,.13);lastFrame=t;
  resumeClock(t);const live=tankReady&&tankClockOffset!==null;if(live)syncSharedMotion(t);maybeOccasion(t);let active=t<specialUntil;
  if(!active&&mode){if(mode==='feed')clearMeal();mode='';if(!live)startSocial(t,nextSocial());}
  const pairGoals=!active?socialGoals(t):mode==='feed'&&meal?mealGoals(t):null;
@@ -587,7 +702,7 @@ function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;i
   if(goal.track){vx=(goal.vx||0)+dx*1.72;vy=(goal.vy||0)+dy*1.72}
   // Swimming has momentum, with gentle anticipatory avoidance measured in real pixels.
   const ax=(f.x-o.x)*w,ay=(f.y-o.y)*h,d=Math.hypot(ax,ay),hugging=!mode&&socialMode==='hug';
-  const minD=hugging?Math.max(68,Math.min(getKissDistance()*.72,stageSize.w*.145)):Math.max(75,Math.min(stageSize.w*.17,144));
+  const minD=hugging?Math.max(56,Math.min(getKissDistance()*.72,stageSize.w*.145)):Math.max(62,Math.min(stageSize.w*.15,123));
   if(d<minD+14&&d>1){const k=Math.pow(clamp(1-d/(minD+14),0,1),1.4)*48;vx+=ax/d*k/w;vy+=ay/d*k/h}
   if(!reduceMotion){const sway=goal.track?.18:1;vy+=Math.sin(t*.0015+f.wander+i*.7)*.67*sway;vx+=Math.cos(t*.0011+f.wander)*.32*sway;}
   const limit=goal.track?clamp(stageSize.w*.24,96,185)*(isRomanticNight()?.86:1):pace*1.16;
@@ -611,10 +726,13 @@ function animate(t){const elapsed=Math.min(.06,(t-lastFrame)/1000);lastFrame=t;i
   f.phase+=elapsed*((!mode&&socialMode==='sleep'&&sleepPair?.settled?1.1:!mode&&socialMode==='hug'&&hugPair?.settled?1.9:3.7)+Math.min(6,swimmingSpeed*.064));
 
  });
- if(t>=nextBubble&&state.air&&!reduceMotion){nextBubble=t+900+Math.random()*1900;let i=Math.random()<.5?0:1,f=fishPos[i];floating.push({x:(f.x+f.face*5)*stageSize.w/100,y:(f.y-3)*stageSize.h/100,start:t,life:2.8+Math.random()*1.6,size:2+Math.random()*3,phase:Math.random()*6});}
- if(!reduceMotion)keepFishApart();if(mode==='feed')updateMeal(t);finishDanceEffects(t);nearbyLove(t);sampleDanceTrail(t);pose();if(t-lastDraw>32||reduceMotion&&lastDraw===0){fishPos.forEach((f,i)=>drawFish(f,i,t));drawWater(t);lastDraw=t;}requestAnimationFrame(animate)
+ if(t>=nextBubble&&state.air&&!reduceMotion&&graphicsTier!=='minimal'){nextBubble=t+(graphicsTier==='lite'?2600:graphicsTier==='balanced'?1600:900)+Math.random()*1900;let i=Math.random()<.5?0:1,f=fishPos[i];floating.push({x:(f.x+f.face*5)*stageSize.w/100,y:(f.y-3)*stageSize.h/100,start:t,life:2.8+Math.random()*1.6,size:2+Math.random()*3,phase:Math.random()*6});}
+ if(!reduceMotion)keepFishApart();if(mode==='feed')updateMeal(t);finishDanceEffects(t);nearbyLove(t);sampleDanceTrail(t);pose();
+ fishPos.forEach((f,i)=>drawFish(f,i,t));
+ if(t-lastWaterDraw>=1000/graphics.waterFps){drawWater(t);lastWaterDraw=t;}
+ frameTelemetry(t,gap,performance.now()-begin,true);if(stageRunning)rafId=requestAnimationFrame(animate);
 }
-pose();requestAnimationFrame(animate);
+pose();
 for(let i=0;i<22;i++){let b=document.createElement('span');b.className='bubble';b.style.setProperty('--x',(5+Math.random()*90)+'%');b.style.setProperty('--sz',(3+Math.random()*11)+'px');b.style.setProperty('--dur',(5+Math.random()*9)+'s');b.style.setProperty('--delay',(-Math.random()*14)+'s');b.style.setProperty('--drift',((Math.random()-.5)*55)+'px');$('bubbles').append(b)}
 // Fantasy night ambience: individually timed stars, drifting hearts and moon rays.
 for(let i=0;i<32;i++){
@@ -630,13 +748,13 @@ for(let i=0;i<8;i++){
 // Katmanlı masalsı sevgi efekti: kalp, parıltılar, aura ve yumuşak su halkaları.
 function hearts(x,y,n=5,kind='',random=Math.random,age=0){
  const layer=$('particles');if(!layer)return;
- const old=layer.querySelectorAll('.magic-burst');if(old.length>=8)old[0].remove();
+ while(layer.childElementCount>=graphics.bursts)layer.firstElementChild.remove();
  const burst=document.createElement('div');burst.className='magic-burst'+(kind?' magic-'+kind:'')+(isRomanticNight()?' magic-night':'');burst.style.left=x+'%';burst.style.top=y+'%';burst.setAttribute('aria-hidden','true');
  const part=(c,t='')=>{const e=document.createElement('span');e.className=c;if(t)e.textContent=t;burst.append(e);return e};
  const center=part('magic-central-heart','♥');center.style.setProperty('--heart-hue','338');
  if(reduceMotion){burst.classList.add('magic-still');layer.append(burst);setTimeout(()=>burst.remove(),1000);return}
- part('magic-halo');part('magic-ring ring-one');part('magic-ring ring-two');
- const hues=[330,348,42,282,188,316], count=Math.min(17,n+8),sparkCount=Math.min(24,n*2+9);
+ part('magic-halo');part('magic-ring ring-one');if(graphicsTier==='full')part('magic-ring ring-two');
+ const hues=[330,348,42,282,188,316], count=Math.min(graphics.hearts,n+5),sparkCount=Math.min(graphics.sparks,n*2+4);
  const sizeScale=Math.min(1,Math.max(.63,stageSize.w/650));
  for(let i=0;i<count;i++){
   const heart=part('magic-mini-heart',i%4===0?'♡':'♥');
@@ -654,7 +772,7 @@ function hearts(x,y,n=5,kind='',random=Math.random,age=0){
   spark.style.setProperty('--delay',(random()*.55)+'s');spark.style.setProperty('--s',(4+random()*12)*sizeScale+'px');
   spark.style.setProperty('--heart-hue',hues[(i+2)%hues.length]);spark.style.setProperty('--duration',(1.3+random()*.9)+'s');
  }
- layer.append(burst);if(age>0)(burst.getAnimations?.({subtree:true})||[]).forEach(a=>{if(a.currentTime!==null)a.currentTime=age});ripple(x/100,y/100);setTimeout(()=>burst.remove(),Math.max(100,3200-age));
+ if(age>0)burst.classList.add('late-burst');burst.style.setProperty('--burst-age',(-Math.min(age,3000)/1000)+'s');layer.append(burst);ripple(x/100,y/100);setTimeout(()=>burst.remove(),Math.max(100,3200-age));
 }
 function showLove(indices=[0,1]){submitTank('love',indices)}
 function feed(choice){submitTank('feed',choice)}
@@ -663,8 +781,8 @@ function applySharedEffect(event,age){
  const v=event.value;
  if(event.kind==='love'&&Array.isArray(v)&&age<3500){
   const random=seededRandom(event.id);
-  v.forEach(i=>{if(i!==0&&i!==1)return;hearts(fishPos[i].x,fishPos[i].y,8,'',random,age);const f=$('fish'+i);f.classList.remove('fish-loved');void f.offsetWidth;f.classList.add('fish-loved');setTimeout(()=>f.classList.remove('fish-loved'),Math.max(100,1400-age));});
- }else if(event.kind==='water'&&age<1800){aquarium.animate([{filter:'brightness(1)'},{filter:'brightness(1.18)'},{filter:'brightness(1)'}],{duration:1100,delay:-Math.min(age,1050)});}
+  v.forEach(i=>{if(i!==0&&i!==1)return;hearts(fishPos[i].x,fishPos[i].y,8,'',random,age);glowFish(i,Math.max(100,1400-age));});
+ }else if(event.kind==='water'&&age<1800){const flash=$('waterFlash');if(flash?.animate)flash.animate([{opacity:0},{opacity:.22},{opacity:0}],{duration:1100,delay:-Math.min(age,1050)});}
  else if(event.kind==='touch'&&v&&age<3500)hearts(v.x,v.y,4,'',seededRandom(event.id),age);
  else if(event.kind==='play'&&age<3500)hearts(50,47,10,'',seededRandom(event.id),age);
 }
@@ -731,4 +849,11 @@ $('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)docu
 window.aquariumLocalNotes=()=>Array.isArray(state.notes)?state.notes.slice():[];
 window.removeAquariumLocalNote=id=>{state.notes=state.notes.filter(n=>n.id!==id);persist();};
 setInterval(()=>{if(!document.hidden)render()},30000);
-window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!suspendedAt)suspendedAt=performance.now()}else render()});render();
+window.addEventListener('pagehide',()=>{persist();stageInView=false;refreshStageLoop()});
+window.addEventListener('pageshow',()=>{stageInView=true;refreshStageLoop()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();refreshStageLoop()});
+window.addEventListener('aquarium:unlock',refreshStageLoop);window.addEventListener('aquarium:lock',refreshStageLoop);
+new MutationObserver(refreshStageLoop).observe($('home'),{attributes:true,attributeFilter:['class']});
+if('IntersectionObserver' in window){stageInView=false;new IntersectionObserver(entries=>{const visible=entries.some(e=>e.isIntersecting);if(visible!==stageInView){stageInView=visible;refreshStageLoop()}},{rootMargin:'0px',threshold:0}).observe(aquarium)}
+$('graphicsMode').addEventListener('change',e=>graphicsChoice(e.target.value));updateGraphicsLabel();
+render();refreshStageLoop();
